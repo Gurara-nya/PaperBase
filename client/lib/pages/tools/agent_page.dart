@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/messages.dart';
 import '../../app/theme.dart';
 import '../../data/agent_config.dart';
+import '../../data/agent_workspace.dart';
 import '../../data/backend.dart';
 import '../../data/importer.dart';
 import '../../model/model.dart';
@@ -14,6 +15,7 @@ import '../../ui/ui.dart';
 import '../../widgets/blocks.dart';
 import '../../widgets/marks.dart';
 import '../../widgets/open.dart';
+import '../../widgets/paper_actions.dart';
 import 'tools_page.dart';
 
 /// Who may ask the library, for what, and how to reach it.
@@ -23,6 +25,7 @@ class AgentPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(settingsProvider);
+    final store = ref.watch(storeProvider);
     final keys = ref.watch(libraryProvider.select((state) => state.keys));
     final papers = ref.watch(libraryProvider.select((state) => state.papers));
     final pending = ref.watch(pendingNotesProvider);
@@ -85,6 +88,42 @@ class AgentPage extends ConsumerWidget {
                 ),
               ),
             ),
+            if (!waitsService && readsFolders)
+              generateSection(
+                title: '文库文件与外部 Agent',
+                footer:
+                    'PaperBase 不内置 AI 推理，而是在文库根目录自动生成 AGENTS.md 与 index/manifest.json。外部 Agent（Claude Code、Codex、Antigravity 等）直接读这些路径就能知道每篇 PDF 和逐页文本在哪里；把抽取结果或审阅报告放进 index/inbox/ 即会自动热加载。',
+                items: [
+                  ListItem(
+                    leading: const GlyphIcon(PaperGlyphs.folder),
+                    title: const Text('复制给 Agent 的文库路径与说明'),
+                    subtitle: ChangingText(
+                      AgentWorkspace.agentsGuideFile(store).path,
+                      maxLines: 2,
+                    ),
+                    trailing: const GlyphIcon(AppGlyphs.copy, size: 20),
+                    onTap: () => unawaited(
+                      copyText(
+                        AgentWorkspace.libraryBrief(store, settings),
+                        message: '已复制文库路径与 Agent 操作说明',
+                      ),
+                    ),
+                  ),
+                  ListItem(
+                    leading: const GlyphIcon(AppGlyphs.openExternal),
+                    title: const Text('打开回写投递箱（index/inbox）'),
+                    subtitle: ChangingText(
+                      AgentWorkspace.inboxDir(store).path,
+                      maxLines: 1,
+                    ),
+                    onTap: () => unawaited(
+                      AgentWorkspace.inboxDir(store)
+                          .create(recursive: true)
+                          .then((dir) => openFolder(dir.path)),
+                    ),
+                  ),
+                ],
+              ),
             generateSection(
               title: '服务',
               footer: '只接受这台电脑上的程序。Agent 拿到的每条结果都带原句、论文和页码。',

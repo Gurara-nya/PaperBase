@@ -139,15 +139,13 @@ class AppSettings {
     this.agentPort = 7423,
     this.autoIndex = true,
     this.onlineLookup = true,
-    this.modelBaseUrl = '',
-    this.modelName = '',
-    this.modelApiKey = '',
-    this.allowExternalManuscript = false,
     this.linkFiles = false,
     this.watchedFolders = const [],
     this.readerTint = ReaderTint.auto,
     this.highlightColor = 0,
     this.readerPanel = true,
+    this.luminaPath = '',
+    this.preferLumina = false,
     this.citationStyle = CitationStyle.bibtex,
     this.window,
     this.demoOffered = false,
@@ -173,15 +171,13 @@ class AppSettings {
     agentPort: json.integer('agentPort', 7423),
     autoIndex: json.flag('autoIndex', true),
     onlineLookup: json.flag('onlineLookup', true),
-    modelBaseUrl: json.str('modelBaseUrl'),
-    modelName: json.str('modelName'),
-    modelApiKey: json.str('modelApiKey'),
-    allowExternalManuscript: json.flag('allowExternalManuscript'),
     linkFiles: json.flag('linkFiles'),
     watchedFolders: json.strings('watchedFolders'),
     readerTint: json.choice('readerTint', ReaderTint.values, ReaderTint.auto),
     highlightColor: json.integer('highlightColor'),
     readerPanel: json.flag('readerPanel', true),
+    luminaPath: json.str('luminaPath'),
+    preferLumina: json.flag('preferLumina'),
     citationStyle: json.choice(
       'citationStyle',
       CitationStyle.values,
@@ -213,41 +209,24 @@ class AppSettings {
   /// Fetches registered bibliographic details by DOI or arXiv identifier.
   final bool onlineLookup;
 
-  /// OpenAI-compatible `/v1` base URL (e.g. Ollama `http://127.0.0.1:11434/v1`
-  /// or a cloud endpoint).
-  final String modelBaseUrl;
-  final String modelName;
-  final String modelApiKey;
-
-  /// Unpublished manuscripts stay on this machine unless explicitly allowed.
-  final bool allowExternalManuscript;
-
   /// Leaves imported PDFs where they are instead of copying them.
   final bool linkFiles;
   final List<String> watchedFolders;
   final ReaderTint readerTint;
   final int highlightColor;
   final bool readerPanel;
+
+  /// Custom executable or `.app` bundle path for Lumina PDF; auto-detected when
+  /// empty.
+  final String luminaPath;
+
+  /// Opens PDFs in Lumina PDF instead of the built-in reader when available.
+  final bool preferLumina;
   final CitationStyle citationStyle;
   final WindowGeometry? window;
 
   /// The sample library was put in once; removing it is final.
   final bool demoOffered;
-
-  bool get hasModel =>
-      modelBaseUrl.trim().isNotEmpty && modelName.trim().isNotEmpty;
-
-  bool get isLocalModel {
-    final uri = Uri.tryParse(modelBaseUrl.trim());
-    final host = (uri?.host ?? '').toLowerCase();
-    return host == '127.0.0.1' ||
-        host == 'localhost' ||
-        host == '::1' ||
-        host == '[::1]';
-  }
-
-  bool get canSendManuscriptToModel =>
-      hasModel && (isLocalModel || allowExternalManuscript);
 
   AppSettings copyWith({
     ThemeMode? themeMode,
@@ -266,15 +245,13 @@ class AppSettings {
     int? agentPort,
     bool? autoIndex,
     bool? onlineLookup,
-    String? modelBaseUrl,
-    String? modelName,
-    String? modelApiKey,
-    bool? allowExternalManuscript,
     bool? linkFiles,
     List<String>? watchedFolders,
     ReaderTint? readerTint,
     int? highlightColor,
     bool? readerPanel,
+    String? luminaPath,
+    bool? preferLumina,
     CitationStyle? citationStyle,
     WindowGeometry? window,
     bool? demoOffered,
@@ -294,16 +271,13 @@ class AppSettings {
     agentPort: agentPort ?? this.agentPort,
     autoIndex: autoIndex ?? this.autoIndex,
     onlineLookup: onlineLookup ?? this.onlineLookup,
-    modelBaseUrl: modelBaseUrl ?? this.modelBaseUrl,
-    modelName: modelName ?? this.modelName,
-    modelApiKey: modelApiKey ?? this.modelApiKey,
-    allowExternalManuscript:
-        allowExternalManuscript ?? this.allowExternalManuscript,
     linkFiles: linkFiles ?? this.linkFiles,
     watchedFolders: watchedFolders ?? this.watchedFolders,
     readerTint: readerTint ?? this.readerTint,
     highlightColor: highlightColor ?? this.highlightColor,
     readerPanel: readerPanel ?? this.readerPanel,
+    luminaPath: luminaPath ?? this.luminaPath,
+    preferLumina: preferLumina ?? this.preferLumina,
     citationStyle: citationStyle ?? this.citationStyle,
     window: window ?? this.window,
     demoOffered: demoOffered ?? this.demoOffered,
@@ -325,15 +299,13 @@ class AppSettings {
     'agentPort': agentPort,
     'autoIndex': autoIndex,
     'onlineLookup': onlineLookup,
-    'modelBaseUrl': modelBaseUrl,
-    'modelName': modelName,
-    'modelApiKey': modelApiKey,
-    'allowExternalManuscript': allowExternalManuscript,
     'linkFiles': linkFiles,
     'watchedFolders': watchedFolders,
     'readerTint': readerTint.name,
     'highlightColor': highlightColor,
     'readerPanel': readerPanel,
+    'luminaPath': luminaPath,
+    'preferLumina': preferLumina,
     'citationStyle': citationStyle.name,
     'window': window?.toJson(),
     'demoOffered': demoOffered,

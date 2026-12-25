@@ -11,7 +11,6 @@ import 'agent_page.dart';
 import 'backup_page.dart';
 import 'calls_page.dart';
 import 'intake_page.dart';
-import 'model_page.dart';
 import 'queue_page.dart';
 import 'reading_page.dart';
 import 'shortcuts_page.dart';
@@ -64,14 +63,6 @@ class ToolsPage extends ConsumerWidget {
                 title: const Text('解析与索引'),
                 trailing: value(waiting == 0 ? '没有排队' : '$waiting 篇在排队'),
                 widget: const QueuePage(),
-              ),
-              ListItem.open(
-                leading: const GlyphIcon(AppGlyphs.sliders),
-                title: const Text('模型与题录'),
-                trailing: value(
-                  settings.hasModel ? settings.modelName : '未配置模型',
-                ),
-                widget: const ModelPage(),
               ),
               ListItem.open(
                 leading: const GlyphIcon(AppGlyphs.broom),

@@ -6,6 +6,7 @@ import 'package:prism_ui/prism_ui.dart';
 
 import '../data/backend.dart';
 import '../data/importer.dart';
+import '../data/local_backend.dart';
 import '../model/model.dart';
 import '../state/state.dart';
 import 'files.dart';
@@ -103,6 +104,15 @@ Future<String?> pickManuscript(WidgetRef ref) async {
     showMessage('这篇已在文库里，现在改为待审稿件，不再作为证据');
   }
   library.editPaper(id, (paper) => paper.copyWith(kind: PaperKind.manuscript));
+  final backend = ref.read(backendProvider);
+  final manuscript = ref.read(libraryProvider).papers[id];
+  if (backend is LocalBackend && manuscript != null) {
+    unawaited(
+      backend
+          .loadPages(manuscript)
+          .then((_) => backend.scheduleManifestRefresh()),
+    );
+  }
   return id;
 }
 

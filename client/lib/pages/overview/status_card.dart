@@ -52,11 +52,11 @@ class StatusCard extends ConsumerWidget {
       _ when empty => readsFolders ? '把 PDF 拖进窗口，或从右上角添加' : '从右上角添加论文',
       _ when current != null =>
         '${queue.progress?.state.label ?? '准备中'} · ${current.shortName}',
-      _ when able > 0 => '$able 篇等待整理，按右侧按钮开始',
+      _ when able > 0 => '$able 篇等待提取文本，按右侧按钮开始',
       _ when waiting.isNotEmpty && waitsBackend =>
         '${waiting.length} 篇等待后端接入后索引',
       _ when waiting.isNotEmpty =>
-        '${waiting.length} 篇等待在“工具 → 模型与题录”配置模型后整理',
+        '${waiting.length} 篇文本已就绪，可交给外部 Agent 抽取知识',
       _ => '所有论文都已整理',
     };
     final share = importing != null
@@ -171,7 +171,7 @@ class StatusCard extends ConsumerWidget {
                           ? '没有等待整理的论文'
                           : waitsBackend
                           ? '你导入的论文要等后端接入后才能索引'
-                          : '请先到“工具 → 模型与题录”配置大模型',
+                          : '逐页文本已就绪，可在“工具 → 解析与索引”复制清单交给外部 Agent',
                     );
                     return;
                   }
@@ -422,9 +422,7 @@ class AutoIndexCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final (on, hasModel) = ref.watch(
-      settingsProvider.select((state) => (state.autoIndex, state.hasModel)),
-    );
+    final on = ref.watch(settingsProvider.select((state) => state.autoIndex));
     final waits = ref
         .watch(backendProvider)
         .missing
@@ -434,8 +432,7 @@ class AutoIndexCard extends ConsumerWidget {
       title: '自动整理',
       subtitle: switch (on) {
         _ when waits => '等后端接入',
-        true when !hasModel => '待配置模型',
-        true => '导入后立即处理',
+        true => '导入后自动提取文本',
         false => '手动开始',
       },
       value: on,

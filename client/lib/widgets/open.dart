@@ -1,12 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app/messages.dart';
 import '../app/routes.dart';
+import '../data/lumina_bridge.dart';
 import '../model/model.dart';
 import '../pages/paper/paper_page.dart';
 import '../pages/reader/reader_page.dart';
 import '../state/state.dart';
+import 'paper_actions.dart' show launchInLumina;
 
 /// Stands over what belongs to an open reader, where a passage of the same
 /// paper is a place to go to rather than another page.
@@ -55,6 +59,28 @@ void readPaper(
   }
   if (!paper.hasFile) {
     showMessage('这篇论文还没有原文，可以在详情里补上 PDF');
+    return;
+  }
+  final settings = ref.read(settingsProvider);
+  if (passage == null && page == null && settings.preferLumina) {
+    unawaited(
+      LuminaBridge.isAvailable(settings).then((available) async {
+        if (available) {
+          final opened = await launchInLumina(ref, paper);
+          if (opened) {
+            return;
+          }
+        }
+        if (context.mounted) {
+          unawaited(
+            pushFullPage<void>(
+              context,
+              ReaderPage(paperId: id, passage: passage, page: page),
+            ),
+          );
+        }
+      }),
+    );
     return;
   }
   pushFullPage<void>(

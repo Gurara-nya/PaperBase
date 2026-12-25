@@ -1,7 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/messages.dart';
+import '../../data/agent_workspace.dart';
 import '../../data/backend.dart';
+import '../../data/importer.dart';
+import '../../data/local_backend.dart';
 import '../../model/model.dart';
 import '../../state/state.dart';
 import '../../ui/ui.dart';
@@ -32,6 +38,10 @@ class QueuePage extends ConsumerWidget {
     final line = [
       for (final paper in waiting)
         if (paper.id != queue.current) paper,
+    ];
+    final externalWaiting = [
+      for (final paper in line)
+        if (!paper.demo) paper,
     ];
     return Scaffold(
       title: '解析与索引',
@@ -97,10 +107,10 @@ class QueuePage extends ConsumerWidget {
                             : able == 0 && waitsBackend
                             ? '排队的都是你自己导入的论文，等后端接入后会自动开始'
                             : able == 0
-                            ? '先到“工具 → 模型与题录”填好大模型，排队的论文就会开始整理'
+                            ? '逐页文本已就绪，复制下方清单交给外部 Agent 抽取知识即可'
                             : queue.running
                             ? '马上开始下一篇'
-                            : '已暂停，$able 篇可以处理',
+                            : '已暂停，$able 篇可以提取文本',
                         canStart: able > 0 && !queue.running,
                       )
                     : _Current(
@@ -144,6 +154,43 @@ class QueuePage extends ConsumerWidget {
               Stretch.section(
                 key: const ValueKey('line'),
                 title: '排队',
+                trailing: !waitsBackend && readsFolders
+                    ? Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 12,
+                        children: [
+                          if (externalWaiting.isNotEmpty)
+                            TextAction(
+                              '复制清单给 Agent',
+                              onPressed: () => unawaited(
+                                copyText(
+                                  AgentWorkspace.indexingBrief(
+                                    ref.read(storeProvider),
+                                    externalWaiting,
+                                  ),
+                                  message: '已复制待整理论文路径与 Agent 指引',
+                                ),
+                              ),
+                            ),
+                          if (backend is LocalBackend)
+                            TextAction(
+                              '重新读取索引',
+                              onPressed: () => unawaited(
+                                backend.reloadExternalChanges().then((count) {
+                                  showMessage(
+                                    count > 0
+                                        ? '已读取外部 Agent 写入的 $count 项更新'
+                                        : '已重新读取 index/，暂未发现新写入条目',
+                                    level: count > 0
+                                        ? BannerLevel.success
+                                        : BannerLevel.info,
+                                  );
+                                }),
+                              ),
+                            ),
+                        ],
+                      )
+                    : null,
                 child: MotionColumn(
                   gap: 8,
                   children: [
@@ -161,7 +208,9 @@ class QueuePage extends ConsumerWidget {
                             ? relativeTime(paper.addedAt)
                             : waitsBackend
                             ? '等后端接入'
-                            : '待配置大模型',
+                            : paper.stateNote.isNotEmpty
+                            ? paper.stateNote
+                            : '逐页文本已就绪，待外部 Agent 抽取知识',
                       ),
                     if (line.length > mostListed)
                       MoreNote(line.length - mostListed),

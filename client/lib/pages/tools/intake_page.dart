@@ -66,6 +66,15 @@ class IntakePage extends ConsumerWidget {
                   (state) => state.copyWith(autoIndex: value),
                 ),
               ),
+              ListItem.toggle(
+                leading: const GlyphIcon(PaperGlyphs.quote),
+                title: const Text('按 DOI 或 arXiv 编号联网查题录'),
+                subtitle: const Text('只向 Crossref 与 arXiv 查询登记题录，不上传论文正文'),
+                value: settings.onlineLookup,
+                onChanged: (value) => notifier.change(
+                  (state) => state.copyWith(onlineLookup: value),
+                ),
+              ),
               ListItem(
                 leading: const GlyphIcon(AppGlyphs.importFile),
                 title: const Text('选择 PDF 或 BibTeX'),

@@ -232,7 +232,6 @@ final scenes = <String, Future<void> Function(TestApp app)>{
     for (final name in [
       '导入与监视',
       '解析与索引',
-      '模型与题录',
       '整理与查重',
       'Agent 接入',
       '调用记录',

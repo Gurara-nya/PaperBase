@@ -4,14 +4,19 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pdfrx/pdfrx.dart';
+import 'package:prism_ui/prism_ui.dart' show BannerLevel;
 
 import 'app/application.dart';
 import 'app/binding.dart';
+import 'app/files.dart';
+import 'app/messages.dart';
+import 'app/platform_bridge.dart';
 import 'app/start_trouble.dart';
 import 'app/window.dart';
 import 'data/demo_backend.dart';
 import 'data/importer.dart';
 import 'data/local_backend.dart';
+import 'data/lumina_bridge.dart';
 import 'data/mcp_server.dart';
 import 'data/pdf_extractor.dart';
 import 'data/settings.dart';
@@ -30,9 +35,12 @@ Future<void> main(List<String> arguments) async {
       Platform.environment['PAPERBASE_HOME'];
   AppWindow? window;
   PaperMcpServer? mcpServer;
+  LocalBackend? activeBackend;
 
   Future<Widget> open({String? folder}) async {
     await mcpServer?.stop();
+    await activeBackend?.stopWatchingIndex();
+    await LuminaBridge.disposeWatchers();
     await pdfrxFlutterInitialize();
     if (folder != null && named == null) {
       // From now on that is the usual one.
@@ -54,14 +62,50 @@ Future<void> main(List<String> arguments) async {
     final sample = await DemoBackend.load();
 
     late final ProviderContainer container;
-    final backend = await LocalBackend.open(
+    final backend = activeBackend = await LocalBackend.open(
       store,
       sample,
       readSettings: () => container.read(settingsProvider),
       readLibrary: () => container.read(libraryProvider),
       onKnowledgeChanged: () =>
           container.read(knowledgeRevisionProvider.notifier).bump(),
+      embeddedHighlightReader: (paper, pages) =>
+          LuminaBridge.readEmbeddedHighlights(paper, store, pages: pages),
+      onExternalSync: ({
+        learned = const [],
+        markedReady = const [],
+        highlights = const [],
+        reviews = const [],
+        notes = const [],
+      }) {
+        final lib = container.read(libraryProvider.notifier);
+        if (learned.isNotEmpty) {
+          lib.learn(learned);
+        }
+        if (markedReady.isNotEmpty) {
+          lib.editPapers(
+            markedReady,
+            (own) => own.copyWith(state: IndexState.ready, stateNote: ''),
+          );
+        }
+        if (highlights.isNotEmpty) {
+          final byPaper = <String, List<Highlight>>{};
+          for (final h in highlights) {
+            byPaper.putIfAbsent(h.paperId, () => []).add(h);
+          }
+          for (final entry in byPaper.entries) {
+            lib.syncEmbeddedHighlights(entry.key, entry.value);
+          }
+        }
+        for (final task in reviews) {
+          lib.putReview(task);
+        }
+        for (final note in notes) {
+          container.read(pendingNotesProvider.notifier).add(note);
+        }
+      },
     );
+
     container = ProviderContainer(
       overrides: [
         storeProvider.overrideWithValue(store),
@@ -89,7 +133,15 @@ Future<void> main(List<String> arguments) async {
     }
 
     if (readsFolders) {
+      await backend.startWatchingIndex();
+      backend.scheduleManifestRefresh();
+      container.listen(
+        libraryProvider,
+        (_, _) => backend.scheduleManifestRefresh(),
+      );
+
       final server = mcpServer = PaperMcpServer(
+        store: store,
         readLibrary: () => container.read(libraryProvider),
         readSettings: () => container.read(settingsProvider),
         readBackend: () => backend,
@@ -104,15 +156,24 @@ Future<void> main(List<String> arguments) async {
       );
       container.listen(
         settingsProvider.select((s) => (s.agentAccess, s.agentPort)),
-        (_, next) =>
-            unawaited(server.sync(enabled: next.$1, port: next.$2)),
+        (_, next) {
+          backend.scheduleManifestRefresh();
+          unawaited(server.sync(enabled: next.$1, port: next.$2));
+        },
         fireImmediately: true,
       );
     }
 
-    if (settings.autoIndex && settings.hasModel) {
+    if (settings.autoIndex) {
       container.read(queueProvider.notifier).start();
     }
+
+    unawaited(
+      PlatformBridge.attachIncomingFiles(
+        arguments: arguments,
+        onFiles: (paths) => _importIncomingFiles(container, paths),
+      ),
+    );
 
     return UncontrolledProviderScope(
       container: container,
@@ -137,9 +198,35 @@ Future<void> main(List<String> arguments) async {
   }
 }
 
-/// If a library was restored from a JSON backup on a machine that does not have
-/// `index/` yet, papers marked `ready` without any extracted items or cached
-/// page text are returned to `waiting` so they can be indexed again.
+Future<void> _importIncomingFiles(
+  ProviderContainer container,
+  List<String> paths,
+) async {
+  final report = await container
+      .read(libraryProvider.notifier)
+      .importFiles(paths);
+  await dropCopies(paths);
+  final brought = [...report.added, ...report.completed];
+  if (brought.isNotEmpty && container.read(settingsProvider).autoIndex) {
+    container.read(queueProvider.notifier).start();
+  }
+  final focusId = [...brought, ...report.known].firstOrNull;
+  if (focusId != null) {
+    container.read(navProvider.notifier).to(AppTab.library);
+    container.read(focusedPaperProvider.notifier).show(focusId);
+  }
+  showMessage(
+    report.failed.isEmpty
+        ? report.message
+        : '${report.message}：${report.failed.first.name}，${report.failed.first.reason}',
+    level: report.failed.isNotEmpty
+        ? BannerLevel.warning
+        : brought.isEmpty
+        ? BannerLevel.info
+        : BannerLevel.success,
+  );
+}
+
 Future<void> _reconcileRestoredReadyPapers(
   ProviderContainer container,
   LibraryStore store,

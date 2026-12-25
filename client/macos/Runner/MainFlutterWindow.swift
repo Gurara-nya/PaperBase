@@ -11,6 +11,7 @@ class MainFlutterWindow: NSWindow {
     self.setFrame(windowFrame, display: true)
 
     RegisterGeneratedPlugins(registry: controller)
+    PaperBaseFileOpener.shared.attach(messenger: controller.engine.binaryMessenger)
 
     // There is one window, so the menus need nothing about tabs of them.
     NSWindow.allowsAutomaticWindowTabbing = false

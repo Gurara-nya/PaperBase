@@ -8,12 +8,17 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../app/files.dart';
 import '../app/messages.dart';
+import '../app/platform_bridge.dart';
 import '../app/window.dart';
+import '../data/agent_workspace.dart';
 import '../data/backend.dart';
 import '../data/citation.dart';
+import '../data/importer.dart';
+import '../data/lumina_bridge.dart';
 import '../data/pdf_source.dart';
 import '../data/settings.dart';
 import '../model/model.dart';
+import '../pages/paper/paper_notes.dart' show notesMarkdown;
 import '../state/state.dart';
 import '../ui/ui.dart';
 import 'open.dart';
@@ -128,6 +133,56 @@ List<PopupMenuItem> paperMenuItems(
         glyph: AppGlyphs.importFile,
         onPressed: () => unawaited(attachPdf(ref, one)),
       ),
+    if (one != null && (one.hasFile || readsFolders || !isDesktop))
+      PopupMenuItem(
+        label: '外部与导出',
+        glyph: AppGlyphs.export,
+        subItems: [
+          if (one.hasFile)
+            PopupMenuItem(
+              label: '用 Lumina PDF 打开',
+              glyph: PaperGlyphs.openBook,
+              onPressed: () => unawaited(launchInLumina(ref, one)),
+            ),
+          if (one.hasFile && !one.file.startsWith('asset:'))
+            PopupMenuItem(
+              label: '从 PDF 同步内嵌批注',
+              glyph: PaperGlyphs.highlighter,
+              onPressed: () => unawaited(syncPdfAnnotations(ref, one)),
+            ),
+          if (readsFolders)
+            PopupMenuItem(
+              label: '复制文件路径给 Agent',
+              glyph: PaperGlyphs.robot,
+              onPressed: () => unawaited(
+                copyText(
+                  AgentWorkspace.paperLocationBrief(
+                    ref.read(storeProvider),
+                    one,
+                  ),
+                  message: '已复制论文路径与文库指南位置',
+                ),
+              ),
+            ),
+          if (!isDesktop && one.hasFile)
+            PopupMenuItem(
+              label: '分享或导出 PDF',
+              glyph: AppGlyphs.export,
+              onPressed: () => unawaited(sharePaperPdf(ref, one)),
+            ),
+          if (!isDesktop)
+            PopupMenuItem(
+              label: '分享笔记与批注',
+              glyph: AppGlyphs.copy,
+              onPressed: () => unawaited(
+                PlatformBridge.shareText(
+                  notesMarkdown(one, ref.read(highlightsProvider(one.id))),
+                  title: one.title,
+                ),
+              ),
+            ),
+        ],
+      ),
     if (one != null &&
         isDesktop &&
         pdfPathOf(one, ref.read(storeProvider)) != null)
@@ -186,19 +241,105 @@ void copyCitations(WidgetRef ref, List<Paper> papers, CitationStyle style) {
 
 void processPapers(WidgetRef ref, List<Paper> papers) {
   final backend = ref.read(backendProvider);
-  final able = papers.where(
-    (paper) => paper.hasFile && backend.canIndex(paper),
-  );
-  if (able.isEmpty) {
-    showMessage(
-      backend.missing.contains(BackendPart.indexing)
-          ? '你导入的论文要等后端接入后才能解析和索引'
-          : '请先到“工具 → 模型与题录”配置大模型',
-      level: BannerLevel.warning,
+  if (backend.missing.contains(BackendPart.indexing)) {
+    final able = papers.where(
+      (paper) => paper.hasFile && backend.canIndex(paper),
     );
+    if (able.isEmpty) {
+      showMessage('你导入的论文要等后端接入后才能解析和索引', level: BannerLevel.warning);
+      return;
+    }
+    ref.read(queueProvider.notifier).redo([for (final paper in able) paper.id]);
     return;
   }
-  ref.read(queueProvider.notifier).redo([for (final paper in able) paper.id]);
+  final withFiles = [
+    for (final paper in papers)
+      if (paper.hasFile && paper.kind != PaperKind.manuscript) paper.id,
+  ];
+  if (withFiles.isEmpty) {
+    showMessage('这篇论文还没有 PDF 原文', level: BannerLevel.warning);
+    return;
+  }
+  ref.read(queueProvider.notifier).redo(withFiles);
+}
+
+/// Opens [paper] in Lumina PDF and watches for saved annotations on desktop.
+Future<bool> launchInLumina(WidgetRef ref, Paper paper) async {
+  final store = ref.read(storeProvider);
+  final settings = ref.read(settingsProvider);
+  final notifier = ref.read(libraryProvider.notifier);
+  final opened = await LuminaBridge.openPaper(
+    paper: paper,
+    store: store,
+    settings: settings,
+    onSavedInLumina: ({
+      required newDigest,
+      required newBytes,
+      required luminaHighlights,
+    }) {
+      final changed = notifier.syncEmbeddedHighlights(
+        paper.id,
+        luminaHighlights,
+        newDigest: newDigest,
+        newBytes: newBytes,
+        replaceExistingEmbedded: true,
+      );
+      if (changed > 0) {
+        showMessage(
+          '已同步 Lumina PDF 的 ${luminaHighlights.length} 条批注',
+          level: BannerLevel.success,
+        );
+      }
+    },
+  );
+  if (!opened) {
+    showMessage(
+      readsFolders
+          ? '没有找到 Lumina PDF，可在“工具 → 阅读与引用”中指定路径或下载'
+          : '手机上尚未安装 Lumina PDF，可先用“分享或导出 PDF”发送到其他阅读器',
+      level: BannerLevel.warning,
+    );
+    return false;
+  }
+  notifier.editPaper(
+    paper.id,
+    (own) => own.copyWith(
+      openedAt: DateTime.now(),
+      reading: own.reading == ReadState.unread ? ReadState.reading : own.reading,
+    ),
+  );
+  return true;
+}
+
+Future<void> syncPdfAnnotations(WidgetRef ref, Paper paper) async {
+  final store = ref.read(storeProvider);
+  final notifier = ref.read(libraryProvider.notifier);
+  final found = await LuminaBridge.readEmbeddedHighlights(paper, store);
+  final changed = notifier.syncEmbeddedHighlights(
+    paper.id,
+    found,
+    replaceExistingEmbedded: true,
+  );
+  if (found.isEmpty && changed == 0) {
+    showMessage('这份 PDF 里还没有内嵌的高亮或 Lumina 批注');
+  } else if (changed == 0) {
+    showMessage('PDF 内嵌的 ${found.length} 条批注已是最新');
+  } else {
+    showMessage('已从 PDF 同步 ${found.length} 条内嵌批注', level: BannerLevel.success);
+  }
+}
+
+Future<void> sharePaperPdf(WidgetRef ref, Paper paper) async {
+  final store = ref.read(storeProvider);
+  final path = await LuminaBridge.ensureLocalPdfPath(paper, store);
+  if (path == null) {
+    showMessage('找不到这份 PDF 原文', level: BannerLevel.warning);
+    return;
+  }
+  final ok = await PlatformBridge.shareFile(path, title: paper.title);
+  if (!ok) {
+    showMessage('没能打开系统分享面板', level: BannerLevel.warning);
+  }
 }
 
 void removePapers(WidgetRef ref, Iterable<String> ids) {

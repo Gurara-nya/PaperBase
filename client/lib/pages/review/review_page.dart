@@ -121,7 +121,7 @@ List<PopupMenuItem> reviewMenuItems(
   final manuscript = ref.read(libraryProvider).papers[task.manuscriptId];
   final backend = ref.read(backendProvider);
   final canRun = manuscript != null && backend.canReview(manuscript);
-  final waitsBackend = backend.missing.contains(BackendPart.review);
+  final waitsService = backend.missing.contains(BackendPart.service);
   return [
     PopupMenuItem(
       label: '改名',
@@ -159,9 +159,9 @@ List<PopupMenuItem> reviewMenuItems(
         label: '重新审阅',
         detail: canRun
             ? null
-            : waitsBackend
+            : waitsService
             ? '要等后端接入'
-            : '需配置模型或允许外发',
+            : '由外部 Agent 提交',
         glyph: AppGlyphs.refresh,
         onPressed: !canRun
             ? null

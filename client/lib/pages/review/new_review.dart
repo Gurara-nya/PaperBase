@@ -4,6 +4,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/import_flow.dart';
+import '../../app/messages.dart';
+import '../../data/agent_workspace.dart';
 import '../../data/backend.dart';
 import '../../data/importer.dart';
 import '../../model/model.dart';
@@ -75,8 +77,7 @@ class _NewReviewState extends ConsumerState<_NewReview> {
   Widget build(BuildContext context) {
     final library = ref.watch(libraryProvider);
     final backend = ref.watch(backendProvider);
-    final settings = ref.watch(settingsProvider);
-    final waitsBackend = backend.missing.contains(BackendPart.review);
+    final waitsService = backend.missing.contains(BackendPart.service);
     final manuscripts = _manuscripts;
     final manuscript = library.papers[_manuscript];
     final keys = [
@@ -84,6 +85,13 @@ class _NewReviewState extends ConsumerState<_NewReview> {
         if (key.enabled && key.scopes.contains(AgentScope.search)) key,
     ];
     final agent = _agent ?? keys.firstOrNull?.name ?? '审稿助手';
+    final canHandToAgent =
+        !waitsService &&
+        readsFolders &&
+        manuscript != null &&
+        manuscript.hasFile &&
+        _checks.isNotEmpty &&
+        !backend.canReview(manuscript);
     final blocked = manuscript == null
         ? '先选一篇稿件'
         : !manuscript.hasFile
@@ -91,11 +99,9 @@ class _NewReviewState extends ConsumerState<_NewReview> {
         : _checks.isEmpty
         ? '至少选一项检查'
         : !backend.canReview(manuscript)
-        ? waitsBackend
+        ? waitsService
               ? '自动审阅要等后端接入，现在只能用演示稿件试跑'
-              : !settings.hasModel
-              ? '先到“工具 → 模型与题录”配置大模型，或由外部 Agent 连入 MCP 提交审阅'
-              : '待审稿件默认不发往外部模型；可在“工具 → 模型与题录”改用本机模型或开启外发'
+              : '复制下方指令与文件路径交给外部 Agent，审完写回即会显示在审阅页'
         : null;
     final colorScheme = context.colorScheme;
     return Scaffold(
@@ -230,12 +236,35 @@ class _NewReviewState extends ConsumerState<_NewReview> {
                       ),
                     ),
                   ),
-                  FilledButton(
-                    onPressed: blocked != null
-                        ? null
-                        : () => _start(manuscript!, agent),
-                    child: const Text('开始审阅'),
-                  ),
+                  if (canHandToAgent)
+                    FilledButton(
+                      onPressed: () {
+                        final scopeCols = [
+                          for (final col in library.collections)
+                            if (_scope.contains(col.id)) col,
+                        ];
+                        unawaited(
+                          copyText(
+                            AgentWorkspace.reviewBrief(
+                              store: ref.read(storeProvider),
+                              manuscript: manuscript,
+                              checks: _checks,
+                              scopeCollections: scopeCols,
+                            ),
+                            message: '已复制稿件路径与审稿指令，交给外部 Agent 即可',
+                          ),
+                        );
+                        Navigator.of(context).pop();
+                      },
+                      child: const Text('复制审稿指令与路径给 Agent'),
+                    )
+                  else
+                    FilledButton(
+                      onPressed: blocked != null
+                          ? null
+                          : () => _start(manuscript!, agent),
+                      child: const Text('开始审阅'),
+                    ),
                 ],
               ),
             ),

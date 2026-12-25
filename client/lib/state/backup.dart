@@ -17,7 +17,7 @@ String backupOf(Library library, AppSettings settings) =>
       'settings': settings.toJson()
         ..remove('window')
         ..remove('watchedFolders')
-        ..remove('modelApiKey'),
+        ..remove('luminaPath'),
     });
 
 class Backup {

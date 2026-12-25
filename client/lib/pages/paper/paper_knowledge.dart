@@ -185,8 +185,8 @@ class _Pending extends ConsumerWidget {
         '后端接入后，这里会列出从原文抽取的问题、方法、结果和局限，每条都能点回原文',
       ),
       _ => (
-        PaperGlyphs.lightbulb,
-        '先到“工具 → 模型与题录”配置大模型，就能从原文抽取问题、方法、结果和局限',
+        PaperGlyphs.robot,
+        '逐页文本已就绪，把文库交给外部 Agent 抽取后，这里会列出问题、方法、结果和局限',
       ),
     };
     return EmptyNote(

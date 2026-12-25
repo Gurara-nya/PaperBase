@@ -15,6 +15,12 @@ enum AgentTool {
   listPapers('list_papers', '列出论文', '按合集、标签、年份筛选题录', AgentScope.search),
   getPaper('get_paper', '读取论文', '返回一篇论文的题录、摘要与知识条目', AgentScope.read),
   openPassage('open_passage', '打开原文', '返回某页某段的上下文', AgentScope.read),
+  saveKnowledge(
+    'save_paper_knowledge',
+    '回写知识',
+    '把外部 Agent 抽取的题录、概括、知识条目与论断写回文库',
+    AgentScope.write,
+  ),
   addNote('add_note', '写入笔记', '把结论写回论文笔记，由你确认', AgentScope.write),
   submitReview('submit_review', '提交审阅', '把外部审阅的逐条意见交回审阅页', AgentScope.write);
 

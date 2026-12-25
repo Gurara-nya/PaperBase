@@ -1,4 +1,4 @@
-name: Release Desktop Packages (macOS & Windows)
+name: Release Packages (macOS, Windows & Android)
 
 on:
   workflow_dispatch:
@@ -81,7 +81,7 @@ jobs:
           if ($pubspec -match '(?m)^version:\s*([^\s+]+)') {
             $version = $Matches[1]
           } else {
-            $version = '0.1.0'
+            $version = '0.2.0'
           }
           $outDir = Join-Path (Get-Location) 'build\dist'
           $stageDir = Join-Path $outDir 'PaperBase'
@@ -103,12 +103,74 @@ jobs:
             client/build/dist/PaperBase-*-windows-x64.zip.sha256
           if-no-files-found: error
 
+  build-android-arm64:
+    name: Build Android ARM64 APK
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: client
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: 'stable'
+          cache: true
+
+      - name: Configure Android Release Signing (if secrets present)
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$STORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > android/app/paperbase-release.jks
+            printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\nstoreFile=paperbase-release.jks\n' \
+              "$STORE_PASS" "$KEY_PASS" "$KEY_ALIAS" > android/key.properties
+            echo "Configured Android release keystore from repository secrets."
+          else
+            echo "No Android keystore secrets found; falling back to debug signing."
+          fi
+
+      - name: Build Android ARM64 Split APK
+        run: |
+          flutter pub get
+          flutter build apk --release --split-per-abi --target-platform android-arm64
+          version=$(awk -F': ' '/^version:/{split($2,a,"+"); print a[1]}' pubspec.yaml | tr -d '\r ')
+          mkdir -p build/dist
+          apk="PaperBase-${version}-android-arm64.apk"
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "build/dist/$apk"
+          cd build/dist
+          sha256sum "$apk" > "$apk.sha256"
+          cat "$apk.sha256"
+
+      - name: Upload Android ARM64 APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: paperbase-android-arm64
+          path: |
+            client/build/dist/PaperBase-*-android-arm64.apk
+            client/build/dist/PaperBase-*-android-arm64.apk.sha256
+          if-no-files-found: error
+
   publish-release:
     name: Publish GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
     needs:
       - build-macos
       - build-windows-x64
+      - build-android-arm64
     runs-on: ubuntu-latest
     steps:
       - name: Download all release artifacts
@@ -125,5 +187,6 @@ jobs:
           body: |
             ### 安装说明
 
-            - **macOS（Apple Silicon 与 Intel 通用，macOS 12.0+）**：下载 `PaperBase-*-macos.dmg`，打开后将 `PaperBase.app` 拖入 `Applications`。由于未附加苹果付费开发者签名，首次打开若提示无法验证，请前往 **系统设置 → 隐私与安全性** 底部点击一次 **仍要打开**。
+            - **macOS（Apple Silicon 与 Intel 通用，macOS 12.0+）**：下载 `PaperBase-*-macos.dmg`，打开后将 `PaperBase.app` 拖入 `Applications`。首次打开若提示无法验证，请前往 **系统设置 → 隐私与安全性** 底部点击一次 **仍要打开**（或执行 `xattr -cr /Applications/PaperBase.app`）。
             - **Windows（64 位）**：下载 `PaperBase-*-windows-x64.zip`，完整解压后运行 `PaperBase\PaperBase.exe`。
+            - **Android（ARM64 手机与平板）**：下载 `PaperBase-*-android-arm64.apk` 直接安装（正式密钥签名，支持与 [Lumina PDF](https://github.com/Gurara-nya/Lumina-PDF) 双向分享打开）。

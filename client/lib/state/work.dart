@@ -122,18 +122,6 @@ class QueueNotifier extends Notifier<QueueState> {
   QueueState build() {
     ref.onDispose(() => unawaited(_work?.cancel()));
     ref.listen(waitingPapersProvider, (_, _) => _next());
-    ref.listen(
-      settingsProvider.select((s) => (s.hasModel, s.autoIndex)),
-      (prev, next) {
-        final (hadModel, _) = prev ?? (false, false);
-        final (hasModel, auto) = next;
-        if (hasModel && !hadModel && auto) {
-          start();
-        } else if (hasModel) {
-          _next();
-        }
-      },
-    );
     return const QueueState();
   }
 
@@ -161,6 +149,10 @@ class QueueNotifier extends Notifier<QueueState> {
 
   /// Puts papers back in line and starts on them.
   void redo(Iterable<String> ids) {
+    final backend = ref.read(backendProvider);
+    if (backend is LocalBackend) {
+      backend.markForRedo(ids);
+    }
     ref
         .read(libraryProvider.notifier)
         .editPapers(
@@ -202,11 +194,18 @@ class QueueNotifier extends Notifier<QueueState> {
               current: paper.id,
               progress: progress,
             );
-            if (progress.state != shown) {
+            if (progress.state != shown || progress.note.isNotEmpty) {
               shown = progress.state;
               library.editPaper(
                 paper.id,
-                (own) => own.copyWith(state: progress.state),
+                (own) => own.copyWith(
+                  state: progress.state,
+                  stateNote: progress.state == IndexState.ready
+                      ? ''
+                      : progress.note.isNotEmpty
+                      ? progress.note
+                      : own.stateNote,
+                ),
               );
             }
           },

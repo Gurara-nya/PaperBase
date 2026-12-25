@@ -1,48 +1,38 @@
-# 后端与 MCP 接口说明
+# 外部 Agent 文件协议与 MCP 接口说明
 
-应用默认装载 [LocalBackend](../client/lib/data/local_backend.dart) 与本地 MCP 服务 [PaperMcpServer](../client/lib/data/mcp_server.dart)（均实现或对接 [backend.dart](../client/lib/data/backend.dart) 中的 `PaperBackend` 抽象；测试环境仍可单独使用 [LibraryBackend](../client/lib/data/library_backend.dart) 或 [DemoBackend](../client/lib/data/demo_backend.dart)）。
+PaperBase 本身**不内置大模型调用**。应用只负责本地论文存储、PDFium 逐页纯文本提取、原句逐字核验、知识检索展示以及与 [Lumina PDF](https://github.com/Gurara-nya/Lumina-PDF) 的批注同步；知识抽取与稿件审阅全部交由外部 Agent 通过**本地文件目录**或**本地 MCP 服务**完成。
 
-## 1. 职责边界
-
-| 模块 | 客户端状态 (`LibraryNotifier` / `SettingsNotifier`) | 本地后端 (`LocalBackend` / `PaperMcpServer`) |
-|---|---|---|
-| PDF 文件 | 导入、SHA-256 去重、存放、搬家 | 只读 |
-| 人写的内容 | 题录修改、标签、合集、笔记、划线、审阅取舍 | 只读；Agent 提交的笔记进入 `index/pending_notes.json`，经人确认后才写入 `library.json` |
-| 从论文得出的内容 | 展示、点击原句跳回 PDF 当页高亮 | 逐页文本提取、题录补全、知识抽取与逐字原句校验、概念与论断归并、互引检测 |
-| 检索、问答、审阅 | 提问、流式展示、取舍与导出 | 执行（待审稿件受隐私开关保护） |
-| 给 Agent 的 MCP 服务 | 开关、端口、密钥生成与权限管理 | 监听 `127.0.0.1`、校验 `Origin` 与密钥 SHA-256、鉴权执行、实时记录调用 |
-
-## 2. 文库文件夹结构
+## 1. 文库目录结构（外部 Agent 先看这里）
 
 ```
 PaperBase/
-  library.json             题录、合集、划线、审阅任务、Agent 密钥摘要
-  settings.json            界面偏好、Agent 端口、联网题录开关与模型配置
-  watch.json               监视文件夹已扫描记录
-  papers/                  复制入库的 PDF，文件名为论文 id
-  backups/                 桌面端恢复备份前自动留存的快照
-  *.json.bak               上一次原子写入前的备份
-  index/                   由后端生成与维护，随文库文件夹一起搬家
-    knowledge.json         知识条目、概念、关系、论断与论文关联（一条记录占一行）
-    text/<id>.txt          逐页纯文本，每页以 `=== 第 N 页 ===` 分隔（从 1 起算）
-    digests/<sha256>.json  按 PDF 内容摘要缓存的抽取结果，重导同文件直接复用
-    calls.json             Agent 与审阅工具调用记录
+  AGENTS.md                由应用自动生成并刷新的外部 Agent 操作指南（含待处理清单与回写模板）
+  library.json             题录、合集、划线、审阅记录与密钥摘要（应用运行时由应用维护，勿直接覆盖）
+  settings.json            界面偏好、MCP 端口、联网题录开关与 Lumina PDF 路径
+  papers/<id>.pdf          复制入库的 PDF 原文（“只记原位置”的论文见 manifest.json 中的 pdf_path）
+  index/
+    manifest.json          实时机器清单：所有论文与待审稿件的 id、状态、绝对 pdf_path、text_path
+    text/<id>.txt          内置 PDFium 提取的逐页纯文本，每页前有一行 `=== 第 N 页 ===`（从 1 起算）
+    knowledge.json         结构化知识条目、概念、关系、跨论文论断与论文关联（一条记录占一行）
+    inbox/                 外部 Agent 文件回写投递箱（放入 .json 自动热加载并校验归档至 inbox/done/）
+    digests/<sha256>.json  按 PDF SHA-256 缓存的抽取结果
+    calls.json             MCP 工具调用记录
     pending_notes.json     等待用户确认写入的 Agent 笔记建议
 ```
 
-默认位于用户目录下的 `PaperBase`；换过位置后路径记在系统应用支持目录的 `home.txt` 中。启动参数 `--library=<文件夹>` 与环境变量 `PAPERBASE_HOME` 优先。
+## 2. 外部 Agent 的两种工作方式
 
-## 3. 核心流程与质量约束
+### 方式一：直接读写本地文件（无需连接端口，PaperBase 关着也能用）
 
-1. **原句逐字校验（[pdf_extractor.dart](../client/lib/data/pdf_extractor.dart) / [quotes.dart](../client/lib/data/quotes.dart)）**：
-   模型输出的每条 `quote` 都会在对应 PDF 页（含相邻页码偏差修正）执行 `locateQuote` 比对（忽略换行、连字符、合字与弯直引号差异，要求匹配跨度不低于原句 75%）。无法在 PDF 中定位的句子一律丢弃，保证阅读器总能跳回真凭实据。
-2. **页码统一为 PDF 物理页码**（从 1 数起），不是印在版面上的期刊页码。
-3. **待审稿件隔离**：`kind == manuscript` 的文件绝不进入知识库，也不会出现在任何检索、列表或单篇读取工具的返回中；当模型地址非本机（`127.0.0.1` / `localhost`）且未开启“允许把待审稿件发往外部模型服务”时，禁止将稿件正文发往外部接口。
-4. **联网题录补全（[metadata_lookup.dart](../client/lib/data/metadata_lookup.dart)）**：仅凭 DOI 请求 Crossref（`api.crossref.org`）或凭 arXiv 编号请求 arXiv Atom 接口（`export.arxiv.org`），可在设置中随时关闭。
+1. 读取文库根目录的 `AGENTS.md` 与 `index/manifest.json`，获取 `pending_papers`（待抽取知识的论文）或 `manuscripts`（待审稿件）各自的 `pdf_path` 与 `text_path`（`index/text/<id>.txt`）。
+2. 直接按行检索 `index/knowledge.json` 或搜索 `index/text/*.txt` 中的原文证据。
+3. 将抽取好的论文知识或稿件审阅结果写成 JSON 文件放入 `index/inbox/<任意名称>.json`（完整 JSON 模板见自动生成的 `AGENTS.md`）。
+   - PaperBase 运行中通过目录监听自动消费 `index/inbox/*.json`，对每条 `quote` 在 PDF 对应页做 `locateQuote` 逐字校验，合并进 `index/knowledge.json`、将论文标为 `ready` 或把审阅报告送入“审阅”页，最后将投递文件移入 `index/inbox/done/`。
+   - 也可以在 PaperBase 关闭时直接按行编辑 `index/knowledge.json`，下次启动（或点“解析与索引 → 重新读取索引”）会自动同步状态。
 
-## 4. 本地 MCP 服务（Streamable HTTP）
+### 方式二：连接本地 Streamable HTTP MCP（默认 `http://127.0.0.1:7423/mcp`）
 
-默认地址为 `http://127.0.0.1:7423/mcp`。“工具 → Agent 接入”中可一键复制客户端配置：
+在“工具 → Agent 接入”中创建 `pb_` 密钥并复制客户端配置：
 
 ```json
 {
@@ -56,21 +46,20 @@ PaperBase/
 }
 ```
 
-### 安全机制
+| 工具 | 权限 | 说明 |
+|---|---|---|
+| `list_papers` | `search` | 列出论文题录及本地 `library_root`、`agents_guide`、`pdf_path`、`text_path`，支持按 `state`（如 `waiting`）、合集、标签、年份筛选 |
+| `get_paper` | `read` | 读取单篇题录、本地 `pdf_path` / `text_path`、摘要、互引与已有知识条目 |
+| `open_passage` | `read` | 读取 PDF 第 `page` 页原文（传入 `quote` 时定位并截取上下文） |
+| `search_evidence` | `search` | 混合／概念／关键词检索证据段落与相关跨论文论断 |
+| `find_similar` | `search` | 按 `paper_id` 或一段文字查找相近论文 |
+| `get_claim` | `claims` | 查询跨论文论断及支持、限定、反驳它的全部原文证据 |
+| `save_paper_knowledge` | `write` | 回写单篇的一句话概括、题录补全、知识条目、概念与论断，逐句校验后标为 `ready` |
+| `add_note` | `write` | 提交笔记建议，用户在应用内确认追加或替换后写入 |
+| `submit_review` | `write` | 将外部审阅的逐条意见与库内证据直接送达“审阅”页 |
 
-- 仅绑定 `127.0.0.1` 回环地址，并拦截非本机 `Origin` 请求头，防止网页借浏览器跨域试探。
-- 密钥以 `pb_` 开头，明文只在生成时显示一次，`library.json` 仅保存小写十六进制 SHA-256。
-- 停用或已删除的密钥返回 `401`；越权调用返回 JSON-RPC `-32003` 错误，并记入调用记录（`ok: false`）。
+## 3. 质量硬约束
 
-### 可调用工具
-
-| 工具 | 所需权限 | 主要参数 | 返回内容 |
-|---|---|---|---|
-| `search_evidence` | `search` | `query`，可选 `collections` `kinds` `mode` `limit` | 带逐字原句、PDF 页码、论文简称/标题的证据列表及相关跨论文论断（与界面“Agent 看到的”完全一致） |
-| `find_similar` | `search` | `paper_id` 或 `text`，可选 `limit` | 相近论文列表、得分与相近理由 |
-| `list_papers` | `search` | 可选 `collection` `tag` `query` `year_from` `year_to` `offset` `limit` | 题录列表与合集字典 |
-| `get_paper` | `read` | `paper_id` | 单篇完整题录、摘要、互引记录与全部已抽取知识条目 |
-| `open_passage` | `read` | `paper_id` `page`，可选 `quote` | PDF 指定页原文（传入 `quote` 时定位并截取其上下文窗口） |
-| `get_claim` | `claims` | 可选 `claim_id` 或 `text` | 论断及支持（`supports`）、限定（`qualifies`）、反驳（`refutes`）它的全部原文证据 |
-| `add_note` | `write` | `paper_id` `text`，可选 `passages` | 提交至“待确认的笔记”，用户确认追加或替换后写入论文笔记 |
-| `submit_review` | `write` | `findings`，可选 `manuscript_id` `title` `scope` | 将外部 Agent 的结构化审阅意见与库内证据直接送达“审阅”页 |
+1. **原句逐字照抄**：每条 `quote` 必须逐字来自对应 PDF 物理页（从 1 起算），不跨页；`locateQuote` 校验跨度不足 75% 的句子会被自动丢弃。
+2. **待审稿件隔离**：`kind == manuscript` 的稿件绝不进入知识库，也不会出现在任何检索或论文读取结果中。
+3. **没有就说没有**：库内未查到只说明论文库尚未收录，严禁编造论文或原句。

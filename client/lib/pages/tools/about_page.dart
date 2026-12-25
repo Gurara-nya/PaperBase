@@ -8,7 +8,7 @@ import '../../app/routes.dart';
 import '../../ui/ui.dart';
 import '../../widgets/blocks.dart';
 
-const appVersion = '0.1.0';
+const appVersion = '0.2.0';
 
 class AboutPage extends StatelessWidget {
   const AboutPage({super.key});
@@ -63,7 +63,7 @@ class AboutPage extends StatelessWidget {
             ),
           ),
           generateSection(
-            title: '项目',
+            title: '项目与联动',
             items: [
               link(
                 AppGlyphs.code,
@@ -76,6 +76,12 @@ class AboutPage extends StatelessWidget {
                 '版本与下载',
                 'github.com/Gurara-nya/PaperBase/releases',
                 'https://github.com/Gurara-nya/PaperBase/releases',
+              ),
+              link(
+                PaperGlyphs.openBook,
+                'Lumina PDF（姊妹项目）',
+                'github.com/Gurara-nya/Lumina-PDF · 全能 PDF 阅读、手写批注与划词翻译',
+                'https://github.com/Gurara-nya/Lumina-PDF',
               ),
             ],
           ),

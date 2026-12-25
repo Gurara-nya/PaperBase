@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 import '../data/backend.dart';
 import '../data/demo_backend.dart';
 import '../data/importer.dart';
+import '../data/lumina_bridge.dart' show luminaHighlightPrefix;
 import '../data/pdf_source.dart';
 import '../data/settings.dart';
 import '../model/model.dart';
@@ -761,6 +762,86 @@ class LibraryNotifier extends Notifier<Library> {
     if (state.highlights.every((entry) => entry.id != highlight.id)) {
       _set(state.copyWith(highlights: [...state.highlights, highlight]));
     }
+  }
+
+  /// Synchronizes embedded annotations read from a PDF (such as `/LuminaData`
+  /// saved by Lumina PDF) for [paperId], updating [newDigest] and [newBytes]
+  /// when the PDF file was modified in place.
+  int syncEmbeddedHighlights(
+    String paperId,
+    List<Highlight> incoming, {
+    String? newDigest,
+    int? newBytes,
+    bool replaceExistingEmbedded = false,
+  }) {
+    final paper = state.papers[paperId];
+    if (paper == null) {
+      return 0;
+    }
+    final keptNative = <Highlight>[];
+    final previousEmbedded = <String, Highlight>{};
+    for (final entry in state.highlights) {
+      if (entry.paperId == paperId &&
+          entry.id.startsWith(luminaHighlightPrefix)) {
+        previousEmbedded[entry.id] = entry;
+      } else {
+        keptNative.add(entry);
+      }
+    }
+    final nativeKeys = {
+      for (final entry in keptNative)
+        if (entry.paperId == paperId)
+          (entry.page, entry.quote.trim(), entry.note.trim()),
+    };
+    final mergedEmbedded = <String, Highlight>{
+      if (!replaceExistingEmbedded) ...previousEmbedded,
+    };
+    var changed = 0;
+    for (final item in incoming) {
+      if (nativeKeys.contains((
+        item.page,
+        item.quote.trim(),
+        item.note.trim(),
+      ))) {
+        continue;
+      }
+      final prev = previousEmbedded[item.id];
+      if (prev == null ||
+          prev.quote != item.quote ||
+          prev.note != item.note ||
+          prev.color != item.color ||
+          prev.page != item.page) {
+        changed++;
+      }
+      mergedEmbedded[item.id] = item;
+    }
+    if (replaceExistingEmbedded) {
+      for (final oldId in previousEmbedded.keys) {
+        if (!mergedEmbedded.containsKey(oldId)) {
+          changed++;
+        }
+      }
+    }
+    final updatedPapers =
+        newDigest != null && (paper.digest != newDigest || paper.bytes != newBytes)
+        ? {
+            ...state.papers,
+            paperId: paper.copyWith(
+              digest: newDigest,
+              bytes: newBytes ?? paper.bytes,
+            ),
+          }
+        : state.papers;
+    if (changed == 0 && identical(updatedPapers, state.papers)) {
+      return 0;
+    }
+    _set(
+      state.copyWith(
+        papers: updatedPapers,
+        highlights: [...keptNative, ...mergedEmbedded.values],
+      ),
+    );
+    return changed;
   }
 
   // Reviews

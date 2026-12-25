@@ -4,25 +4,32 @@ import 'dart:io';
 
 import 'package:collection/collection.dart';
 import 'package:crypto/crypto.dart';
+import 'package:path/path.dart' as p;
 
 import '../model/model.dart';
 import '../state/library.dart' show Library;
 import 'agent_view.dart';
+import 'agent_workspace.dart';
 import 'backend.dart';
 import 'importer.dart' show newId;
+import 'local_backend.dart';
+import 'pdf_extractor.dart';
+import 'pdf_source.dart';
 import 'quotes.dart';
 import 'settings.dart';
+import 'store.dart';
 
 typedef PageTextLoader = Future<List<String>?> Function(Paper paper);
 
 /// Local Streamable HTTP MCP server (`http://127.0.0.1:<port>/mcp`).
 ///
-/// Bound strictly to IPv4 loopback, rejects foreign `Origin` headers so web
-/// pages cannot probe it through a browser, authenticates callers by SHA-256
-/// key digest, checks tool scopes, logs every call, holds proposed notes for
-/// human confirmation, and lets external agents hand back structured reviews.
+/// Exposes exact local file paths (`library_root`, `pdf_path`, `text_path`,
+/// `agents_guide`) alongside evidence search, page reading, knowledge
+/// write-back (`save_paper_knowledge`), proposed notes (`add_note`), and
+/// external review submission (`submit_review`).
 class PaperMcpServer {
   PaperMcpServer({
+    required this.store,
     required this.readLibrary,
     required this.readSettings,
     required this.readBackend,
@@ -33,6 +40,7 @@ class PaperMcpServer {
     required this.onStatus,
   });
 
+  final LibraryStore store;
   final Library Function() readLibrary;
   final AppSettings Function() readSettings;
   final PaperBackend Function() readBackend;
@@ -50,7 +58,6 @@ class PaperMcpServer {
 
   bool get isListening => _server != null;
 
-  /// Starts, rebinds or stops the server to match [enabled] and [port].
   Future<void> sync({required bool enabled, required int port}) {
     return _changing = _changing.then((_) async {
       if (!enabled) {
@@ -117,9 +124,7 @@ class PaperMcpServer {
     try {
       if (!_allowedOrigin(request.headers.value('origin'))) {
         response.statusCode = HttpStatus.forbidden;
-        _writeJson(response, {
-          'error': '拒绝来自网页浏览器的跨域请求',
-        });
+        _writeJson(response, {'error': '拒绝来自网页浏览器的跨域请求'});
         return;
       }
       final path = request.uri.path;
@@ -146,8 +151,6 @@ class PaperMcpServer {
         return;
       }
       if (request.method == 'GET') {
-        // Streamable HTTP MCP servers that reply directly on POST answer GET
-        // with 405 Method Not Allowed.
         response
           ..statusCode = HttpStatus.methodNotAllowed
           ..headers.set('Allow', 'POST, DELETE, OPTIONS');
@@ -171,14 +174,13 @@ class PaperMcpServer {
         parsed = jsonDecode(bodyText);
       } on FormatException {
         response.statusCode = HttpStatus.badRequest;
-        _writeJson(
-          response,
-          _rpcError(null, -32700, '请求不是合法的 JSON'),
-        );
+        _writeJson(response, _rpcError(null, -32700, '请求不是合法的 JSON'));
         return;
       }
 
-      final auth = _authenticate(request.headers.value(HttpHeaders.authorizationHeader));
+      final auth = _authenticate(
+        request.headers.value(HttpHeaders.authorizationHeader),
+      );
       if (auth.key == null) {
         _logFailedAuth(parsed, auth.name, auth.reason);
         response.statusCode = HttpStatus.unauthorized;
@@ -226,7 +228,7 @@ class PaperMcpServer {
         response.statusCode = HttpStatus.internalServerError;
         _writeJson(response, _rpcError(null, -32603, '内部错误：$error'));
       } on Object {
-        // Connection already closed by client.
+        // Client closed connection.
       }
     }
   }
@@ -269,8 +271,7 @@ class PaperMcpServer {
 
   void _logFailedAuth(Object? parsed, String agentName, String reason) {
     final map = parsed is Map ? parsed.cast<String, dynamic>() : null;
-    final method = map?.str('method') ?? '';
-    if (method == 'tools/call') {
+    if ((map?.str('method') ?? '') == 'tools/call') {
       final params = map?.object('params') ?? const <String, dynamic>{};
       onCall(
         AgentCall(
@@ -284,8 +285,7 @@ class PaperMcpServer {
     }
   }
 
-  static Object? _idOf(Object? parsed) =>
-      parsed is Map ? parsed['id'] : null;
+  static Object? _idOf(Object? parsed) => parsed is Map ? parsed['id'] : null;
 
   Future<Json?> _handleRpc(Json message, AgentKey key) async {
     final hasId = message.containsKey('id');
@@ -294,7 +294,6 @@ class PaperMcpServer {
     final params = message.object('params') ?? const <String, dynamic>{};
 
     if (!hasId) {
-      // JSON-RPC notifications (`notifications/initialized`, etc.) expect no body.
       return null;
     }
 
@@ -309,11 +308,11 @@ class PaperMcpServer {
           'capabilities': {
             'tools': {'listChanged': false},
           },
-          'serverInfo': {'name': 'paperbase', 'version': '0.1.0'},
+          'serverInfo': {'name': 'paperbase', 'version': '0.2.0'},
           'instructions':
-              '本地论文知识库：每条证据附带论文编号、标题、PDF 页码（从 1 起算）与逐字原句。'
-              '待审稿件不入知识库且不会出现在检索结果中。引用时请同时查看支持、限定与反驳证据；'
-              '库内未查到只说明论文库尚未收录，不能当作结论不成立的依据。',
+              '本地论文知识库位于 ${store.root.path}（详细文件说明见 ${AgentWorkspace.agentsGuideFile(store).path}，'
+              '实时文件清单见 ${AgentWorkspace.manifestFile(store).path}）。'
+              '每条证据附带论文编号、标题、PDF 物理页码（从 1 起算）与逐字原句；待审稿件不入知识库且不会出现在检索结果中。',
         });
       case 'ping':
         return _rpcResult(id, const <String, dynamic>{});
@@ -409,6 +408,7 @@ class PaperMcpServer {
     AgentTool.findSimilar =>
       args.str('paper_id').isNotEmpty ? args.str('paper_id') : args.str('text'),
     AgentTool.listPapers => [
+      if (args.str('state').isNotEmpty) '状态:${args.str('state')}',
       if (args.str('collection').isNotEmpty) '合集:${args.str('collection')}',
       if (args.str('tag').isNotEmpty) '标签:${args.str('tag')}',
       if (args.str('query').isNotEmpty) args.str('query'),
@@ -418,6 +418,7 @@ class PaperMcpServer {
       '${args.str('paper_id')} 第 ${args.integer('page', 1)} 页',
     AgentTool.getClaim =>
       args.str('claim_id').isNotEmpty ? args.str('claim_id') : args.str('text'),
+    AgentTool.saveKnowledge => args.str('paper_id'),
     AgentTool.addNote => args.str('paper_id'),
     AgentTool.submitReview =>
       args.str('title').isNotEmpty
@@ -432,7 +433,6 @@ class PaperMcpServer {
   ) async {
     final library = readLibrary();
     final backend = readBackend();
-    // Manuscripts are NEVER allowed as evidence or search targets.
     final worksMap = <String, Paper>{
       for (final paper in library.works) paper.id: paper,
     };
@@ -513,7 +513,11 @@ class PaperMcpServer {
               'paper_id': paperId,
               'similar': [
                 for (final entry in similar)
-                  _similarEntry(worksMap[entry.paperId]!, entry.score, entry.reason),
+                  _similarEntry(
+                    worksMap[entry.paperId]!,
+                    entry.score,
+                    entry.reason,
+                  ),
               ],
             },
           );
@@ -564,6 +568,7 @@ class PaperMcpServer {
         final resolvedCols = collectionArg.isEmpty
             ? const <String>{}
             : _resolveCollections(library, [collectionArg]);
+        final stateArg = args.str('state').trim().toLowerCase();
         final tag = args.str('tag').trim().toLowerCase();
         final query = args.str('query').trim().toLowerCase();
         final yearFrom = args.numeric('year_from')?.toInt();
@@ -575,7 +580,8 @@ class PaperMcpServer {
         };
         final matched = [
           for (final paper in worksMap.values)
-            if ((collectionArg.isEmpty ||
+            if ((stateArg.isEmpty || paper.state.name.toLowerCase() == stateArg) &&
+                (collectionArg.isEmpty ||
                     paper.collections.any(resolvedCols.contains)) &&
                 (tag.isEmpty ||
                     paper.tags.any((t) => t.toLowerCase() == tag)) &&
@@ -583,9 +589,7 @@ class PaperMcpServer {
                 (yearTo == null || (paper.year ?? 9999) <= yearTo) &&
                 (query.isEmpty ||
                     paper.title.toLowerCase().contains(query) ||
-                    paper.authors.any(
-                      (a) => a.toLowerCase().contains(query),
-                    ) ||
+                    paper.authors.any((a) => a.toLowerCase().contains(query)) ||
                     paper.summary.toLowerCase().contains(query)))
               paper,
         ]..sort((a, b) => (b.year ?? 0).compareTo(a.year ?? 0));
@@ -595,6 +599,10 @@ class PaperMcpServer {
           hits: slice.length,
           papers: [for (final paper in slice.take(10)) paper.id],
           payload: {
+            'library_root': store.root.path,
+            'agents_guide': AgentWorkspace.agentsGuideFile(store).path,
+            'knowledge_json': p.join(store.root.path, 'index', 'knowledge.json'),
+            'inbox_dir': AgentWorkspace.inboxDir(store).path,
             'total': matched.length,
             'offset': offset,
             'limit': limit,
@@ -616,6 +624,9 @@ class PaperMcpServer {
                   if (paper.arxiv.isNotEmpty) 'arxiv': paper.arxiv,
                   'state': paper.state.name,
                   'has_pdf': paper.hasFile,
+                  'pdf_path': ?pdfPathOf(paper, store),
+                  if (!paper.demo)
+                    'text_path': textCacheFile(store, paper.id).path,
                   if (paper.summary.isNotEmpty) 'summary': paper.summary,
                   'collections': [
                     for (final id in paper.collections) colNames[id] ?? id,
@@ -662,6 +673,8 @@ class PaperMcpServer {
             'state': paper.state.name,
             if (paper.stateNote.isNotEmpty) 'state_note': paper.stateNote,
             'pages': paper.pages,
+            'pdf_path': ?pdfPathOf(paper, store),
+            if (!paper.demo) 'text_path': textCacheFile(store, paper.id).path,
             if (paper.abstract.isNotEmpty) 'abstract': paper.abstract,
             if (paper.summary.isNotEmpty) 'summary': paper.summary,
             if (paper.note.isNotEmpty) 'user_note': paper.note,
@@ -817,6 +830,28 @@ class PaperMcpServer {
           },
         );
 
+      case AgentTool.saveKnowledge:
+        final paperId = args.str('paper_id').trim();
+        if (paperId.isEmpty) {
+          return _errorOutcome('', 'paper_id 不能为空');
+        }
+        if (backend is! LocalBackend) {
+          return _errorOutcome(paperId, '当前后端不支持回写知识');
+        }
+        final saved = await backend.ingestAgentPaper(args);
+        return _ToolOutcome(
+          query: paperId,
+          hits: saved.items,
+          papers: [paperId],
+          payload: {
+            'status': 'saved',
+            'paper_id': paperId,
+            'verified_items': saved.items,
+            'verified_claims': saved.claims,
+            'message': '已校验原句并写入 index/knowledge.json，论文状态已更新为 ready。',
+          },
+        );
+
       case AgentTool.addNote:
         final paperId = args.str('paper_id').trim();
         final text = args.str('text').trim();
@@ -849,88 +884,27 @@ class PaperMcpServer {
         );
 
       case AgentTool.submitReview:
-        final manuscriptId = args.str('manuscript_id').trim();
-        final manuscripts = [
-          for (final p in library.papers.values)
-            if (p.kind == PaperKind.manuscript) p,
-        ];
-        final manuscript = manuscriptId.isNotEmpty
-            ? library.papers[manuscriptId]
-            : manuscripts.firstOrNull;
-        final rawFindings = args.list('findings', (f) => f);
-        if (rawFindings.isEmpty) {
-          return _errorOutcome(manuscriptId, 'findings 不能为空');
-        }
-        final targetId = manuscript?.id ?? manuscriptId;
-        final title = args.str('title').trim().isNotEmpty
-            ? args.str('title').trim()
-            : '${manuscript?.title ?? '外部稿件'} 审阅';
-        final findings = <Finding>[
-          for (final (index, raw) in rawFindings.indexed)
-            Finding(
-              id: raw.str('id', newId('f$index')),
-              verdict: raw.choice('verdict', Verdict.values, Verdict.doubtful),
-              severity: raw.choice('severity', Severity.values, Severity.minor),
-              title: raw.str('title', '意见 ${index + 1}'),
-              passage: Passage(
-                paperId: targetId,
-                quote: raw.str('quote'),
-                page: raw.integer('page', 1),
-                section: raw.str('section'),
-              ),
-              comment: raw.str('comment'),
-              suggestion: raw.str('suggestion'),
-              evidence: [
-                for (final ev in raw.list('evidence', (e) => e))
-                  if (worksMap.containsKey(
-                    ev.str('paperId', ev.str('paper_id')),
-                  ))
-                    Evidence(
-                      stance: ev.choice(
-                        'stance',
-                        Stance.values,
-                        Stance.qualifies,
-                      ),
-                      note: ev.str('note'),
-                      passage: Passage(
-                        paperId: ev.str('paperId', ev.str('paper_id')),
-                        quote: ev.str('quote'),
-                        page: ev.integer('page', 1),
-                        section: ev.str('section'),
-                      ),
-                    ),
-              ],
-            ),
-        ];
-        final task = ReviewTask(
-          id: newId('r'),
-          title: title,
-          manuscriptId: targetId,
-          createdAt: DateTime.now(),
-          agent: key.name,
-          scope: _resolveCollections(library, args.strings('scope')).toList(),
-          checks: const {
-            ReviewCheck.claims,
-            ReviewCheck.citations,
-            ReviewCheck.numbers,
-          },
-          status: ReviewStatus.done,
-          step: reviewSteps.length,
-          findings: findings,
+        final task = AgentWorkspace.parseReviewSubmission(
+          args,
+          library,
+          fallbackAgent: key.name,
         );
+        if (task == null) {
+          return _errorOutcome(args.str('manuscript_id'), 'findings 不能为空');
+        }
         onExternalReview(task);
         final citedPapers = <String>{
-          for (final f in findings)
+          for (final f in task.findings)
             for (final ev in f.evidence) ev.passage.paperId,
         }.toList();
         return _ToolOutcome(
-          query: title,
-          hits: findings.length,
+          query: task.title,
+          hits: task.findings.length,
           papers: citedPapers,
           payload: {
             'status': 'recorded',
             'review_id': task.id,
-            'findings_count': findings.length,
+            'findings_count': task.findings.length,
             'message': '审阅意见已送达 PaperBase“审阅”页，用户可逐条核对原文并采纳或改写。',
           },
         );
@@ -1052,10 +1026,14 @@ class PaperMcpServer {
     },
     {
       'name': AgentTool.listPapers.id,
-      'description': '列出库内论文题录，可按合集、标签、年份区间或关键词筛选。',
+      'description': '列出库内论文题录及其本地 PDF / 逐页纯文本文件路径，可按状态（如 waiting 待整理）、合集、标签、年份筛选。',
       'inputSchema': {
         'type': 'object',
         'properties': {
+          'state': {
+            'type': 'string',
+            'description': '可选状态筛选，如 waiting（待抽取知识）或 ready（已入库）',
+          },
           'collection': {'type': 'string', 'description': '合集 ID 或合集名称'},
           'tag': {'type': 'string', 'description': '标签名'},
           'query': {'type': 'string', 'description': '标题、作者或概括中的关键词'},
@@ -1068,7 +1046,7 @@ class PaperMcpServer {
     },
     {
       'name': AgentTool.getPaper.id,
-      'description': '读取单篇论文的完整题录、摘要、库内互引与全部已抽取知识条目。',
+      'description': '读取单篇论文的完整题录、本地 PDF 与逐页文本路径、摘要、库内互引与全部已抽取知识条目。',
       'inputSchema': {
         'type': 'object',
         'properties': {
@@ -1102,6 +1080,40 @@ class PaperMcpServer {
       },
     },
     {
+      'name': AgentTool.saveKnowledge.id,
+      'description': '回写外部 Agent 为某篇论文抽取的一句话概括、题录补全、知识条目（带页码与逐字原句）、概念与论断，逐句校验后将论文标为 ready。',
+      'inputSchema': {
+        'type': 'object',
+        'properties': {
+          'paper_id': {'type': 'string', 'description': '论文 ID'},
+          'summary': {'type': 'string', 'description': '一句话中文概括'},
+          'metadata': {'type': 'object', 'description': '可选题录补全（title/authors/year/venue/abstract）'},
+          'concepts': {'type': 'array', 'items': {'type': 'object'}},
+          'links': {'type': 'array', 'items': {'type': 'object'}},
+          'items': {
+            'type': 'array',
+            'items': {
+              'type': 'object',
+              'properties': {
+                'kind': {
+                  'type': 'string',
+                  'enum': ['problem', 'definition', 'method', 'data', 'result', 'limitation'],
+                },
+                'text': {'type': 'string'},
+                'quote': {'type': 'string'},
+                'page': {'type': 'integer'},
+                'section': {'type': 'string'},
+                'concepts': {'type': 'array', 'items': {'type': 'string'}},
+              },
+              'required': ['kind', 'text', 'quote', 'page'],
+            },
+          },
+          'claims': {'type': 'array', 'items': {'type': 'object'}},
+        },
+        'required': ['paper_id'],
+      },
+    },
+    {
       'name': AgentTool.addNote.id,
       'description': '向某篇论文提交一条阅读/查证笔记建议；不会直接覆盖用户笔记，需用户在应用内确认后写入。',
       'inputSchema': {
@@ -1119,7 +1131,6 @@ class PaperMcpServer {
               },
               'required': ['page'],
             },
-            'description': '可选：所依据的页码与原句',
           },
         },
         'required': ['paper_id', 'text'],
@@ -1138,51 +1149,7 @@ class PaperMcpServer {
           },
           'findings': {
             'type': 'array',
-            'description': '逐条审阅意见',
-            'items': {
-              'type': 'object',
-              'properties': {
-                'verdict': {
-                  'type': 'string',
-                  'enum': [
-                    'contradicted',
-                    'inconsistent',
-                    'doubtful',
-                    'uncited',
-                    'supported',
-                  ],
-                },
-                'severity': {
-                  'type': 'string',
-                  'enum': ['major', 'minor', 'note'],
-                },
-                'title': {'type': 'string'},
-                'page': {'type': 'integer', 'description': '稿件中的 PDF 页码'},
-                'section': {'type': 'string'},
-                'quote': {'type': 'string', 'description': '稿件中的逐字原句'},
-                'comment': {'type': 'string', 'description': '审阅意见说明'},
-                'suggestion': {'type': 'string', 'description': '修改建议'},
-                'evidence': {
-                  'type': 'array',
-                  'items': {
-                    'type': 'object',
-                    'properties': {
-                      'paper_id': {'type': 'string'},
-                      'stance': {
-                        'type': 'string',
-                        'enum': ['supports', 'refutes', 'qualifies'],
-                      },
-                      'page': {'type': 'integer'},
-                      'section': {'type': 'string'},
-                      'quote': {'type': 'string'},
-                      'note': {'type': 'string'},
-                    },
-                    'required': ['paper_id', 'quote', 'page'],
-                  },
-                },
-              },
-              'required': ['verdict', 'severity', 'title', 'comment'],
-            },
+            'items': {'type': 'object'},
           },
         },
         'required': ['findings'],

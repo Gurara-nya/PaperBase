@@ -68,5 +68,17 @@ Its own NOTICE lists the work it contains in turn.
 client/lib/ui/menu_region.dart was ported from its lib/context_menu.dart and
 changed for PaperBase, client/lib/ui/span_slider.dart from its lib/slider.dart.
 
+Lumina PDF
+----------
+Copyright (C) Gurara
+https://github.com/Gurara-nya/Lumina-PDF
+Licensed under GPL-3.0
+
+PaperBase interoperates directly with Lumina PDF (launching PDFs across Windows,
+macOS and Android, and reading back embedded `/LuminaData` and standard PDF
+markup annotations in client/lib/data/lumina_bridge.dart). Android and macOS
+OS-level file-open and share-sheet handling in client/android and client/macos
+follows the patterns established in Lumina PDF.
+
 The other packages are listed in client/pubspec.yaml. Each comes with its own
 license, which the app shows under Tools > About.
