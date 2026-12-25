@@ -1,0 +1,307 @@
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:prism_ui/common_button.dart';
+import 'package:prism_ui/context.dart';
+import 'package:prism_ui/dialog.dart';
+import 'package:prism_ui/icons/icons.dart';
+import 'package:prism_ui/l10n.dart';
+import 'package:prism_ui/metrics.dart';
+import 'package:prism_ui/shape.dart';
+import 'package:prism_ui/surface.dart';
+import 'package:prism_ui/text_field.dart';
+import 'package:prism_ui/theme_data.dart';
+
+/// Single-line while hidden: Flutter cannot obscure more than one line.
+class SecretTextFormField extends StatefulWidget {
+  final TextEditingController controller;
+  final FocusNode? focusNode;
+  final InputDecoration decoration;
+  final int? maxLines;
+  final int? maxLength;
+  final List<TextInputFormatter>? inputFormatters;
+  final TextInputAction? textInputAction;
+  final VoidCallback? onEditingComplete;
+  final ValueChanged<String>? onFieldSubmitted;
+  final FormFieldValidator<String>? validator;
+  final bool autofocus;
+
+  const SecretTextFormField({
+    super.key,
+    required this.controller,
+    this.focusNode,
+    this.decoration = const InputDecoration(),
+    this.maxLines = 1,
+    this.maxLength,
+    this.inputFormatters,
+    this.textInputAction,
+    this.onEditingComplete,
+    this.onFieldSubmitted,
+    this.validator,
+    this.autofocus = false,
+  });
+
+  @override
+  State<SecretTextFormField> createState() => _SecretTextFormFieldState();
+}
+
+class _SecretTextFormFieldState extends State<SecretTextFormField> {
+  bool _obscure = true;
+
+  @override
+  Widget build(BuildContext context) {
+    final localizations = UiLocalizations.of(context);
+    return TextFormField(
+      autofocus: widget.autofocus,
+      focusNode: widget.focusNode,
+      controller: widget.controller,
+      obscureText: _obscure,
+      keyboardType: TextInputType.visiblePassword,
+      autocorrect: false,
+      enableIMEPersonalizedLearning: false,
+      maxLines: _obscure ? 1 : widget.maxLines,
+      minLines: 1,
+      inputFormatters: _limited(widget.inputFormatters, widget.maxLength),
+      textInputAction: widget.textInputAction,
+      onEditingComplete: widget.onEditingComplete,
+      onFieldSubmitted: widget.onFieldSubmitted,
+      validator: widget.validator,
+      decoration: widget.decoration.copyWith(
+        suffixIcon: IconButton(
+          tooltip: _obscure
+              ? localizations.showPassword
+              : localizations.hidePassword,
+          icon: GlyphIcon(_obscure ? Glyphs.eye : Glyphs.eyeOff),
+          onPressed: () {
+            setState(() {
+              _obscure = !_obscure;
+            });
+          },
+        ),
+      ),
+    );
+  }
+}
+
+// A limit holds as iOS and macOS hold one, without a counter under the field.
+List<TextInputFormatter>? _limited(
+  List<TextInputFormatter>? formatters,
+  int? maxLength,
+) {
+  if (maxLength == null) {
+    return formatters;
+  }
+  return [...?formatters, LengthLimitingTextInputFormatter(maxLength)];
+}
+
+class InputDialog extends StatefulWidget {
+  final String title;
+  final String value;
+  final String? suffixText;
+  final String? labelText;
+  final String? resetValue;
+  final String? hintText;
+  final FormFieldValidator<String>? validator;
+  final AutovalidateMode? autovalidateMode;
+  final bool? obscureText;
+  final int? maxLength;
+  final List<TextInputFormatter>? inputFormatters;
+
+  /// Passing [TextInputType.url] also turns off correction and learning;
+  /// null shows the same keyboard with both left on.
+  final TextInputType? keyboardType;
+  final bool selectAll;
+
+  /// Takes the focus as it opens, as [selectAll] does as well.
+  final bool autofocus;
+
+  const InputDialog({
+    super.key,
+    required this.title,
+    required this.value,
+    this.suffixText,
+    this.resetValue,
+    this.hintText,
+    this.validator,
+    this.obscureText,
+    this.labelText,
+    this.maxLength,
+    this.inputFormatters,
+    this.keyboardType,
+    this.selectAll = false,
+    this.autofocus = false,
+    this.autovalidateMode = AutovalidateMode.onUserInteraction,
+  });
+
+  @override
+  State<InputDialog> createState() => _InputDialogState();
+}
+
+class _InputDialogState extends State<InputDialog> {
+  final _formKey = GlobalKey<FormState>();
+
+  late TextEditingController _textController;
+
+  String get value => widget.value;
+
+  String get title => widget.title;
+
+  String? get suffixText => widget.suffixText;
+
+  @override
+  void initState() {
+    super.initState();
+    _textController = TextEditingController(text: value);
+    if (widget.selectAll) {
+      _textController.selection = TextSelection(
+        baseOffset: 0,
+        extentOffset: value.length,
+      );
+    }
+  }
+
+  Future<void> _handleUpdate() async {
+    if (_formKey.currentState?.validate() == false) return;
+    final text = _textController.value.text;
+    Navigator.of(context).pop<String>(text);
+  }
+
+  Future<void> _handleReset() async {
+    if (widget.resetValue == null) {
+      return;
+    }
+    Navigator.of(context).pop<String>(widget.resetValue);
+  }
+
+  @override
+  void dispose() {
+    _textController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final localizations = UiLocalizations.of(context);
+    // Not the type in effect: a name gets the URL keyboard too, by default.
+    final holdsUrl = widget.keyboardType == TextInputType.url;
+    final decoration = InputDecoration(
+      suffixText: suffixText,
+      hintText: widget.hintText ?? widget.labelText,
+    );
+    return AlertDialog(
+      title: title,
+      hasFields: true,
+      actions: [
+        ValueListenableBuilder(
+          valueListenable: _textController,
+          builder: (context, value, _) {
+            final resets =
+                widget.resetValue != null && value.text != widget.resetValue;
+            return TextButton(
+              onPressed: resets
+                  ? _handleReset
+                  : () => Navigator.of(context).pop(),
+              child: AnimatedSwitcher(
+                duration: context.motionDuration(commonDuration),
+                switchInCurve: const Interval(0.3, 1, curve: Curves.easeOut),
+                switchOutCurve: const Interval(0.4, 1, curve: Curves.easeIn),
+                child: Text(
+                  key: ValueKey(resets),
+                  resets ? localizations.reset : localizations.cancel,
+                ),
+              ),
+            );
+          },
+        ),
+        TextButton(onPressed: _handleUpdate, child: Text(localizations.submit)),
+      ],
+      child: Form(
+        autovalidateMode: widget.autovalidateMode,
+        key: _formKey,
+        child: Wrap(
+          runSpacing: 16,
+          children: [
+            if (widget.obscureText == true)
+              SecretTextFormField(
+                autofocus: widget.autofocus || widget.selectAll,
+                maxLength: widget.maxLength,
+                inputFormatters: widget.inputFormatters,
+                maxLines: null,
+                controller: _textController,
+                onEditingComplete: _textController.clearComposing,
+                onFieldSubmitted: (_) {
+                  _handleUpdate();
+                },
+                decoration: decoration,
+                validator: widget.validator,
+              )
+            else
+              TextFormField(
+                autofocus: widget.autofocus || widget.selectAll,
+                inputFormatters: _limited(
+                  widget.inputFormatters,
+                  widget.maxLength,
+                ),
+                keyboardType: widget.keyboardType ?? TextInputType.url,
+                autocorrect: !holdsUrl,
+                enableIMEPersonalizedLearning: !holdsUrl,
+                maxLines: null,
+                minLines: 1,
+                controller: _textController,
+                // Keeps the focus, for a text that is refused to be put right.
+                onEditingComplete: _textController.clearComposing,
+                onFieldSubmitted: (_) {
+                  _handleUpdate();
+                },
+                decoration: decoration,
+                validator: widget.validator,
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// For a field with no grouped row to sit in; `.agents/surfaces.md` has why.
+class FilledInputTheme extends StatelessWidget {
+  const FilledInputTheme({
+    super.key,
+    this.borderRadius = AppRadius.full,
+    this.contentPadding,
+    this.fillColor,
+    required this.child,
+  });
+
+  final BorderRadius borderRadius;
+  final EdgeInsetsGeometry? contentPadding;
+
+  /// In place of the raised surface's.
+  final Color? fillColor;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = context.colorScheme;
+    final shape = AppShape.input.copyWith(borderRadius: borderRadius);
+    final none = shape.copyWith(borderSide: BorderSide.none);
+    return InputDecorationTheme(
+      data: InputDecorationTheme.of(context).copyWith(
+        filled: true,
+        fillColor: fillColor ?? context.raisedSurfaceLevel.colorOf(colorScheme),
+        hoverColor: Colors.transparent,
+        contentPadding: contentPadding,
+        border: none,
+        enabledBorder: none,
+        disabledBorder: none,
+        errorBorder: none,
+        focusedBorder: shape.copyWith(
+          borderSide: BorderSide(color: colorScheme.primary, width: 2),
+        ),
+        focusedErrorBorder: shape.copyWith(
+          borderSide: BorderSide(color: colorScheme.error, width: 2),
+        ),
+      ),
+      child: child,
+    );
+  }
+}

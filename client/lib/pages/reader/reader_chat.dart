@@ -1,0 +1,304 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../model/model.dart';
+import '../../state/state.dart';
+import '../../ui/ui.dart';
+import '../../widgets/marks.dart';
+import '../../widgets/blocks.dart';
+import '../../widgets/passages.dart';
+
+const _starters = ['用了什么方法？', '主要结果是什么？', '有哪些局限？', '数据规模有多大？'];
+
+/// Questions to the paper, answered from its own passages.
+class ReaderChat extends ConsumerStatefulWidget {
+  const ReaderChat({super.key, required this.paper, this.draft = ''});
+
+  final Paper paper;
+
+  /// Text to ask about, put into the field.
+  final String draft;
+
+  @override
+  ConsumerState<ReaderChat> createState() => _ReaderChatState();
+}
+
+class _ReaderChatState extends ConsumerState<ReaderChat> {
+  late final _controller = TextEditingController(text: _quoted(widget.draft));
+  final _focus = FocusNode(debugLabel: 'chat');
+
+  static String _quoted(String draft) =>
+      draft.isEmpty ? '' : '“$draft”这句话是什么意思？';
+
+  @override
+  void didUpdateWidget(ReaderChat oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.draft != oldWidget.draft && widget.draft.isNotEmpty) {
+      _controller.text = _quoted(widget.draft);
+      _focus.requestFocus();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _send([String? question]) {
+    final text = question ?? _controller.text;
+    final chat = ref.read(chatProvider(widget.paper.id).notifier);
+    if (text.trim().isEmpty || chat.isBusy) {
+      return;
+    }
+    unawaited(chat.ask(text));
+    _controller.clear();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final turns = ref.watch(chatProvider(widget.paper.id));
+    final colorScheme = context.colorScheme;
+    final busy = turns.isNotEmpty && !turns.last.done;
+    return Column(
+      children: [
+        Expanded(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              // From the foot up, so what is being written stays in view.
+              ListView.builder(
+                reverse: true,
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                itemCount: turns.length,
+                itemBuilder: (context, index) {
+                  final at = turns.length - 1 - index;
+                  return _Turn(key: ValueKey(at), turn: turns[at]);
+                },
+              ),
+              SpringFade(
+                visible: turns.isEmpty,
+                child: turns.isNotEmpty
+                    ? null
+                    : _Starters(paper: widget.paper, onAsk: _send),
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: EdgeInsets.fromLTRB(12, 0, 12, context.bottomInset + 12),
+          child: FieldPlate(
+            focusNode: _focus,
+            child: DecoratedBox(
+              decoration: ShapeDecoration(
+                color: SurfaceLevel.card.colorOf(colorScheme),
+                shape: AppShape.all(22),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 6, 4),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  spacing: 6,
+                  children: [
+                    Expanded(
+                      // A single line stands level with the button.
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          minHeight: math.max(
+                            Card.minimumSize.height,
+                            Card.tapTargetOf(context).height,
+                          ),
+                        ),
+                        child: Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          heightFactor: 1,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            child: SpringSize(
+                              child: CallbackShortcuts(
+                                bindings: {
+                                  const SingleActivator(
+                                    LogicalKeyboardKey.enter,
+                                  ): _send,
+                                },
+                                child: TextField(
+                                  controller: _controller,
+                                  focusNode: _focus,
+                                  minLines: 1,
+                                  maxLines: 5,
+                                  style: AppTextStyle.subheadline.of(context),
+                                  decoration: const InputDecoration.collapsed(
+                                    hintText: '问这篇论文',
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    IconButton.filled(
+                      tooltip: '提问',
+                      onPressed: busy ? null : _send,
+                      icon: const GlyphIcon(AppGlyphs.arrowUp, size: 18),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _Starters extends StatelessWidget {
+  const _Starters({required this.paper, required this.onAsk});
+
+  final Paper paper;
+  final ValueChanged<String> onAsk;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = context.colorScheme.onSurfaceVariant;
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 14,
+          children: [
+            GlyphIcon(PaperGlyphs.chat, size: 28, color: color.opacity60),
+            Text(
+              '回答从这篇论文已整理的知识里挑选，并附上原句。\n没有依据时会直接说没有。',
+              textAlign: TextAlign.center,
+              style: AppTextStyle.footnote.of(context).copyWith(color: color),
+            ),
+            MotionWrap(
+              isCentered: true,
+              children: [
+                for (final question in _starters)
+                  Chip(
+                    key: ValueKey(question),
+                    label: question,
+                    onPressed: () => onAsk(question),
+                  ),
+              ],
+            ),
+            if (paper.demo) const DemoMark(),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Turn extends StatelessWidget {
+  const _Turn({super.key, required this.turn});
+
+  final ChatTurn turn;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = context.colorScheme;
+    final waiting = !turn.done && turn.answer.isEmpty;
+    return SpringBuilder(
+      from: 0,
+      value: 1,
+      spring: Springs.layout,
+      builder: (context, value, child) => Opacity(
+        opacity: value.clamp(0, 1),
+        child: Transform.translate(
+          offset: Offset(0, 18 * (1 - value)),
+          child: child,
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.only(top: 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 8,
+          children: [
+            Align(
+              alignment: Alignment.centerRight,
+              child: Container(
+                margin: const EdgeInsets.only(left: 40),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 9,
+                ),
+                decoration: ShapeDecoration(
+                  color: colorScheme.primary,
+                  shape: AppShape.all(18),
+                ),
+                child: Text(
+                  turn.question,
+                  style: AppTextStyle.subheadline
+                      .of(context)
+                      .copyWith(color: colorScheme.onPrimary),
+                ),
+              ),
+            ),
+            SpringSwap(
+              child: waiting
+                  ? Padding(
+                      key: const ValueKey('waiting'),
+                      padding: const EdgeInsets.all(6),
+                      child: Row(
+                        spacing: 8,
+                        children: [
+                          const SizedBox.square(
+                            dimension: 16,
+                            child: ActivityIndicator(),
+                          ),
+                          Text(
+                            '在这篇论文里找依据…',
+                            style: AppTextStyle.footnote
+                                .of(context)
+                                .copyWith(color: colorScheme.onSurfaceVariant),
+                          ),
+                        ],
+                      ),
+                    )
+                  : MotionColumn(
+                      key: const ValueKey('answer'),
+                      gap: 8,
+                      children: [
+                        Padding(
+                          key: const ValueKey('text'),
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: SelectableText(
+                            turn.error.isEmpty ? turn.answer : turn.error,
+                            style: AppTextStyle.subheadline
+                                .of(context)
+                                .copyWith(
+                                  color: turn.error.isEmpty
+                                      ? null
+                                      : colorScheme.onSurfaceVariant,
+                                ),
+                          ),
+                        ),
+                        if (turn.done)
+                          for (final (index, passage) in turn.passages.indexed)
+                            PassageTile(
+                              key: ValueKey(index),
+                              passage: passage,
+                              note: '依据 ${index + 1}',
+                              namesPaper: false,
+                              level: SurfaceLevel.card,
+                            ),
+                      ],
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

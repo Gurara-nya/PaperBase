@@ -1,0 +1,72 @@
+PaperBase
+=========
+
+PaperBase is licensed under the GNU General Public License, version 3. The full
+text is in the file LICENSE.
+
+It contains and builds on the following work, whose license it therefore takes
+over.
+
+FlClash
+-------
+Copyright (C) chen08209 and contributors
+https://github.com/chen08209/FlClash
+Licensed under GPL-3.0
+
+These files were ported from FlClash (commit 3bd22c4) and changed for
+PaperBase:
+
+  client/lib/ui/dash/backdrop.dart
+  client/lib/ui/dash/card.dart
+  client/lib/ui/dash/layout.dart
+  client/lib/ui/dash/power_toggle.dart
+  client/lib/ui/dash/style.dart
+  client/lib/ui/icons/app_glyphs.dart
+  client/lib/ui/list_item.dart
+  client/lib/ui/scaffold/scaffold.dart
+  client/lib/ui/scaffold/scaffold_actions.dart
+  client/lib/ui/scaffold/scaffold_search.dart
+  client/lib/ui/scaffold/scaffold_search_motion.dart
+
+Parts of client/lib/app/window.dart and client/lib/widgets/marks.dart come from
+there as well; a comment in each file says which.
+
+prism_ui
+--------
+Copyright (C) chen08209 and contributors
+https://pub.dev/packages/prism_ui
+Version 0.2.0, licensed under GPL-3.0
+
+client/packages/prism_ui is a copy of that version, changed for PaperBase since
+2026-12-24. Its CHANGELOG.md says what was changed; these files differ from the
+original:
+
+  lib/app.dart
+  lib/banner.dart
+  lib/common_button.dart
+  lib/input.dart
+  lib/keyboard.dart
+  lib/liquid_glass.dart
+  lib/liquid_glass_capture.dart
+  lib/popup.dart
+  lib/press_surface.dart
+  lib/scaffold.dart
+  lib/scroll_behavior.dart
+  lib/search_field.dart
+  lib/segmented_control.dart
+  lib/sheet.dart
+  lib/sheet_header.dart
+  lib/sheet_navigator.dart
+  lib/slider.dart
+  lib/snap_sheet.dart
+  lib/text_field.dart
+  lib/theme_cross_fade.dart
+  lib/tooltip.dart
+
+Its own NOTICE lists the work it contains in turn.
+
+client/lib/ui/menu_region.dart was ported from its lib/context_menu.dart and
+changed for PaperBase, client/lib/ui/span_slider.dart from its lib/slider.dart.
+
+The other packages are listed in client/pubspec.yaml. Each comes with its own
+license, which the app shows under Tools > About.

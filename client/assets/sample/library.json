@@ -1,0 +1,2414 @@
+{
+ "papers": [
+  {
+   "id": "p-granularity",
+   "title": "Passage Granularity and Evidence Recall in Scientific Question Answering",
+   "authors": [
+    "Mei Lin",
+    "Chidi Okafor",
+    "Jonas Brandt"
+   ],
+   "year": 2024,
+   "venue": "Sample Proceedings on Document Intelligence",
+   "kind": "conference",
+   "doi": "10.0000/sample.2024.0117",
+   "tags": [
+    "分段",
+    "召回率",
+    "问答"
+   ],
+   "collections": [
+    "c-retrieval"
+   ],
+   "starred": true,
+   "reading": "reading",
+   "progress": 0.62,
+   "abstract": "Retrieval systems for scientific text must first decide how large a passage is. We compare sentences, paragraphs, sections and whole papers as the unit of retrieval over 4,200 expert questions and find that paragraph-sized passages recover the most evidence, with the gain concentrated in questions about methods.",
+   "arxiv": "",
+   "volume": "",
+   "issue": "",
+   "pagesRange": "117-126",
+   "summary": "比较句子、段落、章节、全文四种检索粒度，发现约 180 词元的段落召回证据最多，优势集中在方法类问题上。",
+   "pages": 2,
+   "bytes": 8048,
+   "asset": "assets/sample/p-granularity.pdf",
+   "addedDaysAgo": 26,
+   "openedDaysAgo": 1,
+   "state": "ready",
+   "mentions": [
+    {
+     "paperId": "p-hybrid",
+     "quote": "Moreau et al. [1] found that the fused ranking was the best or tied for best in every group and reached 0.84 recall at ten overall.",
+     "page": 1
+    },
+    {
+     "paperId": "p-polarity",
+     "quote": "Osei et al. [2] show that across six dense retrievers, 38 percent of the passages in the top five contradicted the claim they were retrieved for.",
+     "page": 1
+    },
+    {
+     "paperId": "p-citation",
+     "quote": "Tanaka et al. [3] observed that for broad topical queries the prior raised recall at fifty from 0.71 to 0.79.",
+     "page": 1
+    },
+    {
+     "paperId": "p-tables",
+     "quote": "Nakamura et al. [4] report that cell-level F1 was 0.91 for tables with ruled lines and 0.72 for tables without them.",
+     "page": 1
+    }
+   ]
+  },
+  {
+   "id": "p-overlap",
+   "title": "How Much Context Does a Reviewer Need? Chunk Overlap Reconsidered",
+   "authors": [
+    "Irina Petrov",
+    "Diego Alvarez"
+   ],
+   "year": 2025,
+   "venue": "Sample Workshop on Scholarly Agents",
+   "kind": "conference",
+   "doi": "10.0000/sample.2025.0042",
+   "tags": [
+    "分段",
+    "重排",
+    "审阅"
+   ],
+   "collections": [
+    "c-retrieval",
+    "c-review"
+   ],
+   "starred": false,
+   "reading": "unread",
+   "progress": 0.0,
+   "abstract": "Short passages are often recommended for scientific retrieval. We show that the recommendation reverses once a reranker reads the candidates: with reranking, passages of 512 tokens recover more evidence than passages of 180 tokens, and overlap between neighbours matters less than expected.",
+   "arxiv": "",
+   "volume": "",
+   "issue": "",
+   "pagesRange": "42-50",
+   "summary": "加入重排后结论反转：512 词元的段落优于 180 词元；重叠 10% 就够，再加只会撑大索引。",
+   "pages": 2,
+   "bytes": 8192,
+   "asset": "assets/sample/p-overlap.pdf",
+   "addedDaysAgo": 12,
+   "openedDaysAgo": 4,
+   "state": "ready",
+   "mentions": [
+    {
+     "paperId": "p-granularity",
+     "quote": "Lin et al. [1] found that passages of about 180 tokens reached a recall at ten of 0.81, against 0.67 for whole sections and 0.74 for single sentences.",
+     "page": 1
+    },
+    {
+     "paperId": "p-layout",
+     "quote": "Haddad et al. [2] show that segmenting by layout raised recall at ten on two-column papers by 9 points, from 0.72 to 0.81.",
+     "page": 1
+    },
+    {
+     "paperId": "p-hybrid",
+     "quote": "Moreau et al. [3] observed that the fused ranking was the best or tied for best in every group and reached 0.84 recall at ten overall.",
+     "page": 1
+    },
+    {
+     "paperId": "p-polarity",
+     "quote": "Osei et al. [4] report that across six dense retrievers, 38 percent of the passages in the top five contradicted the claim they were retrieved for.",
+     "page": 1
+    }
+   ]
+  },
+  {
+   "id": "p-layout",
+   "title": "Layout-Aware Segmentation Improves Retrieval from Two-Column Papers",
+   "authors": [
+    "Rania Haddad",
+    "Eero Virtanen"
+   ],
+   "year": 2025,
+   "venue": "Sample Journal of Document Engineering",
+   "kind": "article",
+   "doi": "10.0000/sample.2025.0209",
+   "tags": [
+    "版面分析",
+    "PDF 解析"
+   ],
+   "collections": [
+    "c-parsing"
+   ],
+   "starred": true,
+   "reading": "reading",
+   "progress": 0.35,
+   "abstract": "Plain text extraction reads two-column pages in the wrong order more often than is assumed. We measure the damage this does to retrieval and show that segmenting the page by layout before cutting passages restores most of the lost evidence.",
+   "arxiv": "",
+   "volume": "18",
+   "issue": "3",
+   "pagesRange": "209-223",
+   "summary": "普通抽取会在 23% 的双栏页面上串行；先按版面切块再分段，双栏论文召回率提高 9 个百分点，单栏无差别。",
+   "pages": 3,
+   "bytes": 8308,
+   "asset": "assets/sample/p-layout.pdf",
+   "addedDaysAgo": 9,
+   "openedDaysAgo": 0,
+   "state": "ready",
+   "mentions": [
+    {
+     "paperId": "p-granularity",
+     "quote": "Lin et al. [1] found that passages of about 180 tokens reached a recall at ten of 0.81, against 0.67 for whole sections and 0.74 for single sentences.",
+     "page": 1
+    },
+    {
+     "paperId": "p-overlap",
+     "quote": "Petrov et al. [2] show that with a reranker, passages of 512 tokens reached a recall at ten of 0.86, compared with 0.83 for passages of 180 tokens.",
+     "page": 1
+    },
+    {
+     "paperId": "p-hybrid",
+     "quote": "Moreau et al. [3] observed that the fused ranking was the best or tied for best in every group and reached 0.84 recall at ten overall.",
+     "page": 1
+    },
+    {
+     "paperId": "p-polarity",
+     "quote": "Osei et al. [4] report that across six dense retrievers, 38 percent of the passages in the top five contradicted the claim they were retrieved for.",
+     "page": 1
+    }
+   ]
+  },
+  {
+   "id": "p-hybrid",
+   "title": "Hybrid Sparse-Dense Retrieval for Technical Vocabulary",
+   "authors": [
+    "Camille Moreau",
+    "Arjun Chandra",
+    "Ngozi Eze"
+   ],
+   "year": 2023,
+   "venue": "Sample Conference on Information Access",
+   "kind": "conference",
+   "doi": "10.0000/sample.2023.0311",
+   "tags": [
+    "混合检索",
+    "稀有词"
+   ],
+   "collections": [
+    "c-retrieval"
+   ],
+   "starred": false,
+   "reading": "read",
+   "progress": 1.0,
+   "abstract": "Dense retrievers generalise across wording but lose rare technical terms. We quantify the loss on chemical names, gene symbols and model identifiers and show that a simple fusion with a sparse index removes most of it at little cost.",
+   "arxiv": "",
+   "volume": "",
+   "issue": "",
+   "pagesRange": "311-320",
+   "summary": "稠密检索会丢稀有术语：稀有词查询上稀疏索引高 14 个百分点；倒数排名融合在所有分组都最好或并列最好。",
+   "pages": 2,
+   "bytes": 6889,
+   "asset": "assets/sample/p-hybrid.pdf",
+   "addedDaysAgo": 40,
+   "openedDaysAgo": 6,
+   "state": "ready",
+   "mentions": [
+    {
+     "paperId": "p-citation",
+     "quote": "Tanaka et al. [1] found that for broad topical queries the prior raised recall at fifty from 0.71 to 0.79.",
+     "page": 1
+    },
+    {
+     "paperId": "p-tables",
+     "quote": "Nakamura et al. [2] show that cell-level F1 was 0.91 for tables with ruled lines and 0.72 for tables without them.",
+     "page": 1
+    }
+   ]
+  },
+  {
+   "id": "p-polarity",
+   "title": "When Do Dense Retrievers Fail on Scientific Claims?",
+   "authors": [
+    "Kwame Osei",
+    "Astrid Lindqvist"
+   ],
+   "year": 2024,
+   "venue": "Sample Findings in Language Technology",
+   "kind": "conference",
+   "doi": "10.0000/sample.2024.0533",
+   "tags": [
+    "论断核查",
+    "否定",
+    "稠密检索"
+   ],
+   "collections": [
+    "c-retrieval",
+    "c-review"
+   ],
+   "starred": true,
+   "reading": "reading",
+   "progress": 0.18,
+   "abstract": "A retriever that serves claim verification must find evidence for and against. We show that dense retrievers rank both almost identically and give no hint which is which, and that readers are misled when the difference is not made visible.",
+   "arxiv": "",
+   "volume": "",
+   "issue": "",
+   "pagesRange": "533-545",
+   "summary": "稠密检索分不清支持与反驳：前五条结果里 38% 其实与论断相矛盾，必须单独做立场判断。",
+   "pages": 2,
+   "bytes": 7101,
+   "asset": "assets/sample/p-polarity.pdf",
+   "addedDaysAgo": 18,
+   "openedDaysAgo": 2,
+   "state": "ready",
+   "mentions": [
+    {
+     "paperId": "p-granularity",
+     "quote": "Lin et al. [1] found that passages of about 180 tokens reached a recall at ten of 0.81, against 0.67 for whole sections and 0.74 for single sentences.",
+     "page": 1
+    },
+    {
+     "paperId": "p-hybrid",
+     "quote": "Moreau et al. [2] show that the fused ranking was the best or tied for best in every group and reached 0.84 recall at ten overall.",
+     "page": 1
+    },
+    {
+     "paperId": "p-citation",
+     "quote": "Tanaka et al. [3] observed that for broad topical queries the prior raised recall at fifty from 0.71 to 0.79.",
+     "page": 1
+    },
+    {
+     "paperId": "p-tables",
+     "quote": "Nakamura et al. [4] report that cell-level F1 was 0.91 for tables with ruled lines and 0.72 for tables without them.",
+     "page": 1
+    }
+   ]
+  },
+  {
+   "id": "p-citation",
+   "title": "Citation Graphs as a Prior for Literature Retrieval",
+   "authors": [
+    "Haruto Tanaka",
+    "Petra Novak",
+    "Lucia Reyes"
+   ],
+   "year": 2022,
+   "venue": "Sample Journal of Scholarly Data",
+   "kind": "article",
+   "doi": "10.0000/sample.2022.0078",
+   "tags": [
+    "引文图谱",
+    "文献检索"
+   ],
+   "collections": [
+    "c-retrieval"
+   ],
+   "starred": false,
+   "reading": "read",
+   "progress": 1.0,
+   "abstract": "Papers cite what they build on, and those links can guide retrieval. We add a citation prior to a text retriever and study when it helps. The prior improves broad topical searches and harms searches for recent work.",
+   "arxiv": "",
+   "volume": "11",
+   "issue": "2",
+   "pagesRange": "78-94",
+   "summary": "引文先验能提高综述式检索（0.71→0.79），但会拖累近一年的新论文（降 6 个百分点）。",
+   "pages": 2,
+   "bytes": 5756,
+   "asset": "assets/sample/p-citation.pdf",
+   "addedDaysAgo": 58,
+   "openedDaysAgo": 15,
+   "state": "ready",
+   "mentions": []
+  },
+  {
+   "id": "p-grounded",
+   "title": "Grounded Verification of Scientific Claims with Page-Level Evidence",
+   "authors": [
+    "Marta Kowalski",
+    "Tunde Adeyemi",
+    "Yifan Sun"
+   ],
+   "year": 2025,
+   "venue": "Sample Transactions on Trustworthy NLP",
+   "kind": "article",
+   "doi": "10.0000/sample.2025.0301",
+   "tags": [
+    "论断核查",
+    "证据定位"
+   ],
+   "collections": [
+    "c-review"
+   ],
+   "starred": true,
+   "reading": "reading",
+   "progress": 0.08,
+   "abstract": "Generated statements about papers are easier to trust when they can be checked. We require every statement to carry a page and a quoted passage, reject those whose quote cannot be found, and measure what this does to accuracy and to the time readers need.",
+   "arxiv": "",
+   "volume": "4",
+   "issue": "1",
+   "pagesRange": "301-318",
+   "summary": "要求每条陈述带页码和原文引句，无依据陈述从 19% 降到 6%，读者核对速度提高到 2.3 倍。",
+   "pages": 3,
+   "bytes": 8079,
+   "asset": "assets/sample/p-grounded.pdf",
+   "addedDaysAgo": 6,
+   "openedDaysAgo": 0,
+   "state": "ready",
+   "mentions": [
+    {
+     "paperId": "p-granularity",
+     "quote": "Lin et al. [1] found that passages of about 180 tokens reached a recall at ten of 0.81, against 0.67 for whole sections and 0.74 for single sentences.",
+     "page": 1
+    },
+    {
+     "paperId": "p-overlap",
+     "quote": "Petrov et al. [2] show that with a reranker, passages of 512 tokens reached a recall at ten of 0.86, compared with 0.83 for passages of 180 tokens.",
+     "page": 1
+    },
+    {
+     "paperId": "p-layout",
+     "quote": "Haddad et al. [3] observed that segmenting by layout raised recall at ten on two-column papers by 9 points, from 0.72 to 0.81.",
+     "page": 1
+    },
+    {
+     "paperId": "p-hybrid",
+     "quote": "Moreau et al. [4] report that the fused ranking was the best or tied for best in every group and reached 0.84 recall at ten overall.",
+     "page": 1
+    }
+   ]
+  },
+  {
+   "id": "p-reviewer",
+   "title": "Language Models as Assistant Reviewers: A Controlled Study",
+   "authors": [
+    "Beatriz Ferreira",
+    "Wei Jie Ng",
+    "Signe Dahl"
+   ],
+   "year": 2025,
+   "venue": "Sample Proceedings on Peer Review",
+   "kind": "conference",
+   "doi": "10.0000/sample.2025.0088",
+   "tags": [
+    "同行评议",
+    "智能体",
+    "幻觉"
+   ],
+   "collections": [
+    "c-review"
+   ],
+   "starred": false,
+   "reading": "unread",
+   "progress": 0.0,
+   "abstract": "We gave 84 reviewers comments drafted by a language model, with and without access to a library of papers, and recorded what they kept. Access to a library sharply reduces citations that cannot be verified. Judgements of novelty remain unreliable in both conditions.",
+   "arxiv": "",
+   "volume": "",
+   "issue": "",
+   "pagesRange": "88-101",
+   "summary": "84 位审稿人的对照实验：接入本地论文库后，无法核实的引用从 27% 降到 4%；但新颖性判断两种条件下都不可靠。",
+   "pages": 2,
+   "bytes": 7697,
+   "asset": "assets/sample/p-reviewer.pdf",
+   "addedDaysAgo": 5,
+   "openedDaysAgo": 3,
+   "state": "ready",
+   "mentions": [
+    {
+     "paperId": "p-granularity",
+     "quote": "Lin et al. [1] found that passages of about 180 tokens reached a recall at ten of 0.81, against 0.67 for whole sections and 0.74 for single sentences.",
+     "page": 1
+    },
+    {
+     "paperId": "p-overlap",
+     "quote": "Petrov et al. [2] show that with a reranker, passages of 512 tokens reached a recall at ten of 0.86, compared with 0.83 for passages of 180 tokens.",
+     "page": 1
+    },
+    {
+     "paperId": "p-layout",
+     "quote": "Haddad et al. [3] observed that segmenting by layout raised recall at ten on two-column papers by 9 points, from 0.72 to 0.81.",
+     "page": 1
+    },
+    {
+     "paperId": "p-hybrid",
+     "quote": "Moreau et al. [4] report that the fused ranking was the best or tied for best in every group and reached 0.84 recall at ten overall.",
+     "page": 1
+    }
+   ]
+  },
+  {
+   "id": "p-openweb",
+   "title": "Open-Web Search Versus Curated Libraries for Review Agents",
+   "authors": [
+    "Hannah Weiss",
+    "Rohan Patel"
+   ],
+   "year": 2025,
+   "venue": "Sample Workshop on Scholarly Agents",
+   "kind": "preprint",
+   "doi": "10.0000/sample.2025.0131",
+   "tags": [
+    "智能体",
+    "论文库",
+    "网络检索"
+   ],
+   "collections": [
+    "c-review"
+   ],
+   "starred": true,
+   "reading": "unread",
+   "progress": 0.0,
+   "abstract": "A review agent can search the open web or a library somebody maintains. We compare both on the same manuscripts. The library is more precise and easier to audit, the web covers more, and a library that says what it lacks combines the strengths of both.",
+   "arxiv": "2500.00131",
+   "volume": "",
+   "issue": "",
+   "pagesRange": "1-12",
+   "summary": "同一批稿件上，自建论文库的证据相关率 88%，开放网络 64%；但论文库漏掉 21% 的新近工作，应明确报告“库内无证据”。",
+   "pages": 3,
+   "bytes": 8111,
+   "asset": "assets/sample/p-openweb.pdf",
+   "addedDaysAgo": 3,
+   "openedDaysAgo": 0,
+   "state": "ready",
+   "mentions": [
+    {
+     "paperId": "p-granularity",
+     "quote": "Lin et al. [1] found that passages of about 180 tokens reached a recall at ten of 0.81, against 0.67 for whole sections and 0.74 for single sentences.",
+     "page": 1
+    },
+    {
+     "paperId": "p-overlap",
+     "quote": "Petrov et al. [2] show that with a reranker, passages of 512 tokens reached a recall at ten of 0.86, compared with 0.83 for passages of 180 tokens.",
+     "page": 1
+    },
+    {
+     "paperId": "p-layout",
+     "quote": "Haddad et al. [3] observed that segmenting by layout raised recall at ten on two-column papers by 9 points, from 0.72 to 0.81.",
+     "page": 1
+    },
+    {
+     "paperId": "p-hybrid",
+     "quote": "Moreau et al. [4] report that the fused ranking was the best or tied for best in every group and reached 0.84 recall at ten overall.",
+     "page": 1
+    }
+   ]
+  },
+  {
+   "id": "p-tables",
+   "title": "Extracting Structured Results from Tables in Scientific PDFs",
+   "authors": [
+    "Sora Nakamura",
+    "Elena Ibarra",
+    "Min-jun Cho"
+   ],
+   "year": 2023,
+   "venue": "Sample Journal of Document Engineering",
+   "kind": "article",
+   "doi": "10.0000/sample.2023.0164",
+   "tags": [
+    "表格抽取",
+    "PDF 解析"
+   ],
+   "collections": [
+    "c-parsing"
+   ],
+   "starred": false,
+   "reading": "reading",
+   "progress": 0.45,
+   "abstract": "Results in papers live in tables, and tables in PDFs are drawings. We evaluate extraction on 2,700 tables and describe the errors that change a reported number, which are fewer than the errors that change a layout but matter more.",
+   "arxiv": "",
+   "volume": "16",
+   "issue": "2",
+   "pagesRange": "164-179",
+   "summary": "2,700 张表的逐格评测：有框线的表 F1 为 0.91，无框线只有 0.72；合并表头造成 44% 的错列。",
+   "pages": 2,
+   "bytes": 6259,
+   "asset": "assets/sample/p-tables.pdf",
+   "addedDaysAgo": 33,
+   "openedDaysAgo": 20,
+   "state": "ready",
+   "mentions": [
+    {
+     "paperId": "p-hybrid",
+     "quote": "Moreau et al. [1] found that the fused ranking was the best or tied for best in every group and reached 0.84 recall at ten overall.",
+     "page": 1
+    },
+    {
+     "paperId": "p-citation",
+     "quote": "Tanaka et al. [2] show that for broad topical queries the prior raised recall at fifty from 0.71 to 0.79.",
+     "page": 1
+    }
+   ]
+  },
+  {
+   "id": "p-concepts",
+   "title": "Concept Graphs for Long-Term Research Reading",
+   "authors": [
+    "Nils Bergstrom",
+    "Thandiwe Mbeki"
+   ],
+   "year": 2024,
+   "venue": "Sample Conference on Human-Information Interaction",
+   "kind": "conference",
+   "doi": "10.0000/sample.2024.0402",
+   "tags": [
+    "概念图谱",
+    "阅读",
+    "知识库"
+   ],
+   "collections": [
+    "c-reading"
+   ],
+   "starred": false,
+   "reading": "reading",
+   "progress": 0.27,
+   "abstract": "Researchers read the same field for years and forget most of it. We gave 46 of them a graph of the concepts in their own library and followed them for ten weeks. The graph helps to find passages again once a library is large enough.",
+   "arxiv": "",
+   "volume": "",
+   "issue": "",
+   "pagesRange": "402-415",
+   "summary": "46 位研究者用了十周：论文库超过 40 篇后，概念图谱让人找回读过的段落快 1.8 倍；图谱应当允许手工修改。",
+   "pages": 2,
+   "bytes": 7151,
+   "asset": "assets/sample/p-concepts.pdf",
+   "addedDaysAgo": 21,
+   "openedDaysAgo": 8,
+   "state": "ready",
+   "mentions": [
+    {
+     "paperId": "p-granularity",
+     "quote": "Lin et al. [1] found that passages of about 180 tokens reached a recall at ten of 0.81, against 0.67 for whole sections and 0.74 for single sentences.",
+     "page": 1
+    },
+    {
+     "paperId": "p-hybrid",
+     "quote": "Moreau et al. [2] show that the fused ranking was the best or tied for best in every group and reached 0.84 recall at ten overall.",
+     "page": 1
+    },
+    {
+     "paperId": "p-polarity",
+     "quote": "Osei et al. [3] observed that across six dense retrievers, 38 percent of the passages in the top five contradicted the claim they were retrieved for.",
+     "page": 1
+    },
+    {
+     "paperId": "p-citation",
+     "quote": "Tanaka et al. [4] report that for broad topical queries the prior raised recall at fifty from 0.71 to 0.79.",
+     "page": 1
+    }
+   ]
+  },
+  {
+   "id": "m-localrev",
+   "title": "LocalRev: A Library-Grounded Agent for Reviewing Manuscripts",
+   "authors": [
+    "Anonymous Authors"
+   ],
+   "year": 2026,
+   "venue": "Manuscript under review",
+   "kind": "manuscript",
+   "doi": "",
+   "tags": [
+    "待审稿件"
+   ],
+   "collections": [],
+   "starred": false,
+   "reading": "unread",
+   "progress": 0.0,
+   "abstract": "We present LocalRev, an agent that reviews manuscripts against a local library of papers. LocalRev retrieves evidence, drafts comments and attaches a passage to each of them. On our corpus it reaches a recall at ten of 0.89 and its comments are accepted by most reviewers.",
+   "arxiv": "",
+   "volume": "",
+   "issue": "",
+   "pagesRange": "",
+   "summary": "",
+   "pages": 2,
+   "bytes": 6641,
+   "asset": "assets/sample/m-localrev.pdf",
+   "addedDaysAgo": 2,
+   "openedDaysAgo": 0,
+   "state": "waiting",
+   "mentions": []
+  },
+  {
+   "id": "p-scan",
+   "title": "Reading Order Recovery for Scanned Proceedings",
+   "authors": [
+    "Olga Marin"
+   ],
+   "year": 1998,
+   "venue": "Sample Archive Reports",
+   "kind": "article",
+   "doi": "",
+   "arxiv": "",
+   "tags": [
+    "扫描件"
+   ],
+   "collections": [
+    "c-parsing"
+   ],
+   "starred": false,
+   "reading": "unread",
+   "progress": 0.0,
+   "abstract": "A scanned report on recovering reading order. Included to show how a failed parse looks.",
+   "summary": "",
+   "pagesRange": "",
+   "volume": "",
+   "issue": "",
+   "pages": 1,
+   "bytes": 61226,
+   "asset": "assets/sample/p-scan.pdf",
+   "addedDaysAgo": 8,
+   "openedDaysAgo": null,
+   "state": "failed",
+   "stateNote": "扫描件没有文字层，需要先做 OCR",
+   "duplicateOf": ""
+  },
+  {
+   "id": "p-nofile",
+   "title": "Evidence Highlighting and Reader Trust",
+   "authors": [
+    "Leila Rahimi",
+    "Tom Becker"
+   ],
+   "year": 2021,
+   "venue": "Sample Conference on Human-Information Interaction",
+   "kind": "conference",
+   "doi": "10.0000/sample.2021.0219",
+   "arxiv": "",
+   "tags": [
+    "证据定位"
+   ],
+   "collections": [
+    "c-reading"
+   ],
+   "starred": false,
+   "reading": "unread",
+   "progress": 0.0,
+   "abstract": "Bibliographic record without a file. Included to show how a missing original looks.",
+   "summary": "",
+   "pagesRange": "",
+   "volume": "",
+   "issue": "",
+   "pages": 0,
+   "bytes": 0,
+   "asset": "",
+   "addedDaysAgo": 7,
+   "openedDaysAgo": null,
+   "state": "nofile",
+   "stateNote": "只有题录，没有 PDF",
+   "duplicateOf": ""
+  },
+  {
+   "id": "p-duplicate",
+   "title": "Hybrid Sparse-Dense Retrieval for Technical Vocabulary (preprint)",
+   "authors": [
+    "Camille Moreau",
+    "Arjun Chandra"
+   ],
+   "year": 2023,
+   "venue": "Sample Preprints",
+   "kind": "preprint",
+   "doi": "",
+   "arxiv": "2300.00311",
+   "tags": [
+    "混合检索"
+   ],
+   "collections": [],
+   "starred": false,
+   "reading": "unread",
+   "progress": 0.0,
+   "abstract": "Preprint of a paper that is already in the library. Included to show how a suspected duplicate looks.",
+   "summary": "",
+   "pagesRange": "",
+   "volume": "",
+   "issue": "",
+   "pages": 2,
+   "bytes": 6889,
+   "asset": "assets/sample/p-hybrid.pdf",
+   "addedDaysAgo": 4,
+   "openedDaysAgo": null,
+   "state": "waiting",
+   "stateNote": "",
+   "duplicateOf": "p-hybrid"
+  }
+ ],
+ "collections": [
+  {
+   "id": "c-retrieval",
+   "name": "证据检索",
+   "color": 1,
+   "note": "分段、召回、融合与重排"
+  },
+  {
+   "id": "c-review",
+   "name": "审稿与核查",
+   "color": 5,
+   "note": "智能体审稿、论断核查、证据定位"
+  },
+  {
+   "id": "c-parsing",
+   "name": "PDF 解析",
+   "color": 4,
+   "note": "版面分析与表格抽取"
+  },
+  {
+   "id": "c-reading",
+   "name": "阅读与知识库",
+   "color": 2,
+   "note": "概念图谱与长期阅读"
+  }
+ ],
+ "items": [
+  {
+   "id": "p-granularity#def",
+   "kind": "definition",
+   "text": "把被编码、入索引并返回的单位称为“检索段落”，其词元长度称为索引粒度。",
+   "concepts": [
+    "k-passage"
+   ],
+   "paperId": "p-granularity",
+   "quote": "We call the unit that is embedded, indexed and returned the retrieval passage, and its length in tokens the granularity of the index.",
+   "page": 1,
+   "section": "1 Introduction"
+  },
+  {
+   "id": "p-granularity#data",
+   "kind": "data",
+   "text": "4,200 个由 31 位领域专家撰写的问题，覆盖材料、神经病学、机器学习的 1,860 篇论文。",
+   "concepts": [
+    "k-benchmark"
+   ],
+   "paperId": "p-granularity",
+   "quote": "The study uses 4,200 questions written by 31 domain experts over 1,860 open-access papers in materials science, neurology and machine learning.",
+   "page": 1,
+   "section": "2 Setup"
+  },
+  {
+   "id": "p-granularity#main",
+   "kind": "result",
+   "text": "约 180 词元的段落 Recall@10 为 0.81，高于章节的 0.67 和单句的 0.74。",
+   "concepts": [
+    "k-passage",
+    "k-recall"
+   ],
+   "paperId": "p-granularity",
+   "quote": "Passages of about 180 tokens reached a recall at ten of 0.81, against 0.67 for whole sections and 0.74 for single sentences.",
+   "page": 1,
+   "section": "3 Results"
+  },
+  {
+   "id": "p-granularity#method",
+   "kind": "result",
+   "text": "方法类问题受益最大，段落比章节高 19 个百分点。",
+   "concepts": [
+    "k-passage"
+   ],
+   "paperId": "p-granularity",
+   "quote": "The advantage of paragraphs is largest for questions about methods, where recall rises by 19 points over sections.",
+   "page": 1,
+   "section": "3 Results"
+  },
+  {
+   "id": "p-granularity#limit",
+   "kind": "limitation",
+   "text": "没有测试二阶段重排；重排模型会读全文，可能更偏好长段落。",
+   "concepts": [
+    "k-rerank"
+   ],
+   "paperId": "p-granularity",
+   "quote": "We did not test a second-stage reranker, which may favour longer passages because it reads the full text of each candidate.",
+   "page": 2,
+   "section": "4 Limitations"
+  },
+  {
+   "id": "p-overlap#method",
+   "kind": "method",
+   "text": "先召回 100 个候选，再由交叉编码器连同问题一起通读重排。",
+   "concepts": [
+    "k-rerank"
+   ],
+   "paperId": "p-overlap",
+   "quote": "Each query first retrieves 100 candidates, which a cross-encoder then reorders by reading the question together with the full passage.",
+   "page": 1,
+   "section": "2 Method"
+  },
+  {
+   "id": "p-overlap#data",
+   "kind": "data",
+   "text": "1,150 个审稿问题，来自 212 份公开的同行评议。",
+   "concepts": [
+    "k-benchmark",
+    "k-peer-review"
+   ],
+   "paperId": "p-overlap",
+   "quote": "We evaluate on 1,150 review questions collected from 212 published peer reviews.",
+   "page": 1,
+   "section": "2 Method"
+  },
+  {
+   "id": "p-overlap#main",
+   "kind": "result",
+   "text": "有重排时，512 词元段落 Recall@10 为 0.86，高于 180 词元的 0.83。",
+   "concepts": [
+    "k-passage",
+    "k-rerank",
+    "k-recall"
+   ],
+   "paperId": "p-overlap",
+   "quote": "With a reranker, passages of 512 tokens reached a recall at ten of 0.86, compared with 0.83 for passages of 180 tokens.",
+   "page": 1,
+   "section": "3 Results"
+  },
+  {
+   "id": "p-overlap#overlap",
+   "kind": "result",
+   "text": "重叠 10% 已拿到几乎全部收益，25% 只增加索引体积。",
+   "concepts": [
+    "k-passage"
+   ],
+   "paperId": "p-overlap",
+   "quote": "An overlap of ten percent recovers almost all of the benefit, and raising it to twenty-five percent adds index size without a measurable gain.",
+   "page": 1,
+   "section": "3 Results"
+  },
+  {
+   "id": "p-overlap#limit",
+   "kind": "limitation",
+   "text": "问题只来自计算语言学一个领域，别处效果可能更小。",
+   "concepts": [
+    "k-benchmark"
+   ],
+   "paperId": "p-overlap",
+   "quote": "Our questions come from reviews in a single field, computational linguistics, and the effect may be smaller elsewhere.",
+   "page": 2,
+   "section": "4 Discussion"
+  },
+  {
+   "id": "p-layout#rate",
+   "kind": "problem",
+   "text": "9,400 页样本中，23% 的页面被普通抽取把左右两栏串成一行。",
+   "concepts": [
+    "k-layout"
+   ],
+   "paperId": "p-layout",
+   "quote": "Plain extraction merged lines from both columns on 23 percent of the pages in our sample of 9,400 pages.",
+   "page": 1,
+   "section": "2 Measuring the damage"
+  },
+  {
+   "id": "p-layout#effect",
+   "kind": "result",
+   "text": "串栏页面的召回率从 0.79 掉到 0.52。",
+   "concepts": [
+    "k-layout",
+    "k-recall"
+   ],
+   "paperId": "p-layout",
+   "quote": "Every merged page lowers the chance that its evidence is found, and recall on affected pages falls from 0.79 to 0.52.",
+   "page": 1,
+   "section": "2 Measuring the damage"
+  },
+  {
+   "id": "p-layout#method",
+   "kind": "method",
+   "text": "先用小检测模型切块并排好阅读顺序，只在块内分段；图注与脚注单独成段。",
+   "concepts": [
+    "k-layout",
+    "k-passage"
+   ],
+   "paperId": "p-layout",
+   "quote": "The page is first divided into blocks by a small detection model, the blocks are put in reading order, and passages are only cut inside a block.",
+   "page": 2,
+   "section": "3 Layout-aware segmentation"
+  },
+  {
+   "id": "p-layout#main",
+   "kind": "result",
+   "text": "双栏论文 Recall@10 从 0.72 升到 0.81。",
+   "concepts": [
+    "k-layout",
+    "k-recall"
+   ],
+   "paperId": "p-layout",
+   "quote": "Segmenting by layout raised recall at ten on two-column papers by 9 points, from 0.72 to 0.81.",
+   "page": 2,
+   "section": "3 Layout-aware segmentation"
+  },
+  {
+   "id": "p-layout#single",
+   "kind": "result",
+   "text": "单栏论文差别不到 1 个百分点，不显著。",
+   "concepts": [
+    "k-layout"
+   ],
+   "paperId": "p-layout",
+   "quote": "On single-column papers the difference was below one point and not significant.",
+   "page": 2,
+   "section": "4 Where it does not help"
+  },
+  {
+   "id": "p-layout#limit",
+   "kind": "limitation",
+   "text": "未覆盖扫描件；旋转的表格仍会读错顺序。",
+   "concepts": [
+    "k-layout",
+    "k-table"
+   ],
+   "paperId": "p-layout",
+   "quote": "Scanned pages were excluded, and rotated tables are still read in the wrong order.",
+   "page": 2,
+   "section": "4 Where it does not help"
+  },
+  {
+   "id": "p-hybrid#data",
+   "kind": "data",
+   "text": "6,000 个查询按最稀有词的文档频率分组，最低五分之一为“稀有词查询”。",
+   "concepts": [
+    "k-benchmark"
+   ],
+   "paperId": "p-hybrid",
+   "quote": "We split 6,000 queries by the document frequency of their rarest term and call the lowest fifth rare-term queries.",
+   "page": 1,
+   "section": "2 Experiment"
+  },
+  {
+   "id": "p-hybrid#method",
+   "kind": "method",
+   "text": "把两个结果列表的倒数排名相加，不需要训练也不需要校准分数。",
+   "concepts": [
+    "k-hybrid"
+   ],
+   "paperId": "p-hybrid",
+   "quote": "The fusion adds the reciprocal ranks of the two result lists and needs no training and no score calibration.",
+   "page": 1,
+   "section": "2 Experiment"
+  },
+  {
+   "id": "p-hybrid#rare",
+   "kind": "result",
+   "text": "稀有词查询上，稀疏索引的 Recall@10 比稠密索引高 14 个百分点。",
+   "concepts": [
+    "k-dense",
+    "k-sparse",
+    "k-recall"
+   ],
+   "paperId": "p-hybrid",
+   "quote": "On rare-term queries the sparse index outperformed the dense one by 14 points of recall at ten.",
+   "page": 1,
+   "section": "3 Results"
+  },
+  {
+   "id": "p-hybrid#main",
+   "kind": "result",
+   "text": "融合排名总体 Recall@10 达到 0.84，在每组都是最好或并列最好。",
+   "concepts": [
+    "k-hybrid",
+    "k-recall"
+   ],
+   "paperId": "p-hybrid",
+   "quote": "The fused ranking was the best or tied for best in every group and reached 0.84 recall at ten overall.",
+   "page": 1,
+   "section": "3 Results"
+  },
+  {
+   "id": "p-hybrid#limit",
+   "kind": "limitation",
+   "text": "两个列表都没召回的段落融合也救不回来，常见于拼写不一致。",
+   "concepts": [
+    "k-hybrid"
+   ],
+   "paperId": "p-hybrid",
+   "quote": "Fusion cannot recover a passage that neither list contains, which happens when a term is spelled differently in query and paper.",
+   "page": 2,
+   "section": "4 Limits of fusion"
+  },
+  {
+   "id": "p-polarity#method",
+   "kind": "method",
+   "text": "把 1,900 条论断改写成否定句，比较同一批段落在两个版本下的排名。",
+   "concepts": [
+    "k-stance",
+    "k-dense"
+   ],
+   "paperId": "p-polarity",
+   "quote": "We rewrote 1,900 claims into their negation and compared the ranking of the same passages for both versions.",
+   "page": 1,
+   "section": "2 Polarity test"
+  },
+  {
+   "id": "p-polarity#main",
+   "kind": "result",
+   "text": "六个稠密检索器的前五条结果中，38% 的段落与论断相矛盾。",
+   "concepts": [
+    "k-dense",
+    "k-stance"
+   ],
+   "paperId": "p-polarity",
+   "quote": "Across six dense retrievers, 38 percent of the passages in the top five contradicted the claim they were retrieved for.",
+   "page": 1,
+   "section": "2 Polarity test"
+  },
+  {
+   "id": "p-polarity#reader",
+   "kind": "result",
+   "text": "没有立场标注时，读者有 31% 会接受被反驳的论断；有标注时为 12%。",
+   "concepts": [
+    "k-stance"
+   ],
+   "paperId": "p-polarity",
+   "quote": "Readers who saw the results without a stance label accepted a contradicted claim in 31 percent of cases, against 12 percent with a label.",
+   "page": 1,
+   "section": "3 Effect on readers"
+  },
+  {
+   "id": "p-polarity#claim",
+   "kind": "result",
+   "text": "只靠检索不能核实论断，需要单独判断段落是支持还是反驳。",
+   "concepts": [
+    "k-stance",
+    "k-verification"
+   ],
+   "paperId": "p-polarity",
+   "quote": "Retrieval alone does not verify a claim, and a separate step has to decide whether a passage supports or contradicts it.",
+   "page": 2,
+   "section": "3 Effect on readers"
+  },
+  {
+   "id": "p-polarity#limit",
+   "kind": "limitation",
+   "text": "否定句为人工改写，比真实论文里的含糊表述更干净。",
+   "concepts": [
+    "k-stance"
+   ],
+   "paperId": "p-polarity",
+   "quote": "The negated claims were written by hand and are cleaner than the hedged statements found in real papers.",
+   "page": 2,
+   "section": "4 Limitations"
+  },
+  {
+   "id": "p-citation#method",
+   "kind": "method",
+   "text": "论文得分乘以一个系数，系数随它与其他候选之间的引文连接数增长，并设上限。",
+   "concepts": [
+    "k-citation"
+   ],
+   "paperId": "p-citation",
+   "quote": "The score of a paper is multiplied by a factor that grows with the number of citation links it has to the other top candidates.",
+   "page": 1,
+   "section": "2 The prior"
+  },
+  {
+   "id": "p-citation#main",
+   "kind": "result",
+   "text": "宽泛主题查询的 Recall@50 从 0.71 提高到 0.79。",
+   "concepts": [
+    "k-citation",
+    "k-recall"
+   ],
+   "paperId": "p-citation",
+   "quote": "For broad topical queries the prior raised recall at fifty from 0.71 to 0.79.",
+   "page": 1,
+   "section": "3 Results"
+  },
+  {
+   "id": "p-citation#recent",
+   "kind": "result",
+   "text": "近 12 个月的论文召回率下降 6 个百分点，因为新论文被引少。",
+   "concepts": [
+    "k-citation"
+   ],
+   "paperId": "p-citation",
+   "quote": "For papers published within the last twelve months the prior lowered recall by 6 points, because new work has few incoming links.",
+   "page": 1,
+   "section": "3 Results"
+  },
+  {
+   "id": "p-citation#claim",
+   "kind": "result",
+   "text": "引文连接适合综览领域，不适合追踪最新成果。",
+   "concepts": [
+    "k-citation"
+   ],
+   "paperId": "p-citation",
+   "quote": "Citation links are a useful prior for surveying a field and a harmful one for tracking its newest results.",
+   "page": 2,
+   "section": "4 Conclusion"
+  },
+  {
+   "id": "p-citation#limit",
+   "kind": "limitation",
+   "text": "引文图只覆盖一家出版社，缺少到预印本的连接。",
+   "concepts": [
+    "k-citation"
+   ],
+   "paperId": "p-citation",
+   "quote": "The graph covers a single publisher, so links to preprints are missing.",
+   "page": 2,
+   "section": "4 Conclusion"
+  },
+  {
+   "id": "p-grounded#method",
+   "kind": "method",
+   "text": "归一化空格与连字符后，引句必须能在所称页面上找到，否则退回重写一次，再失败就丢弃。",
+   "concepts": [
+    "k-evidence",
+    "k-verification"
+   ],
+   "paperId": "p-grounded",
+   "quote": "A statement is kept only if its quote is found on the named page after normalising spaces and hyphenation.",
+   "page": 1,
+   "section": "2 Method"
+  },
+  {
+   "id": "p-grounded#data",
+   "kind": "data",
+   "text": "两位标注者核对了 160 篇论文的 3,200 条陈述，一致率 91%。",
+   "concepts": [
+    "k-benchmark"
+   ],
+   "paperId": "p-grounded",
+   "quote": "Two annotators checked 3,200 statements about 160 papers for support, and agreed on 91 percent of them.",
+   "page": 1,
+   "section": "2 Method"
+  },
+  {
+   "id": "p-grounded#main",
+   "kind": "result",
+   "text": "要求页级证据后，无依据陈述从 19% 降到 6%。",
+   "concepts": [
+    "k-evidence",
+    "k-hallucination"
+   ],
+   "paperId": "p-grounded",
+   "quote": "Requiring page-level evidence reduced unsupported statements from 19 percent to 6 percent.",
+   "page": 2,
+   "section": "3 Results"
+  },
+  {
+   "id": "p-grounded#speed",
+   "kind": "result",
+   "text": "高亮到页面和段落时，读者核对速度是只给论文名的 2.3 倍。",
+   "concepts": [
+    "k-evidence"
+   ],
+   "paperId": "p-grounded",
+   "quote": "Readers verified statements 2.3 times faster when the page and the passage were highlighted than when only the paper was named.",
+   "page": 2,
+   "section": "3 Results"
+  },
+  {
+   "id": "p-grounded#remain",
+   "kind": "limitation",
+   "text": "剩余错误多为“引句真实存在，但并不支持该陈述”。",
+   "concepts": [
+    "k-evidence",
+    "k-stance"
+   ],
+   "paperId": "p-grounded",
+   "quote": "Most of the remaining errors quote a real sentence that does not support the statement attached to it.",
+   "page": 2,
+   "section": "4 Remaining errors"
+  },
+  {
+   "id": "p-grounded#limit",
+   "kind": "limitation",
+   "text": "未覆盖表格和图，因为单元格没有句子可引。",
+   "concepts": [
+    "k-table"
+   ],
+   "paperId": "p-grounded",
+   "quote": "Tables and figures were not covered, because a cell has no sentence to quote.",
+   "page": 2,
+   "section": "4 Remaining errors"
+  },
+  {
+   "id": "p-reviewer#data",
+   "kind": "data",
+   "text": "84 位审稿人、252 份稿件，每份在有草稿和无草稿两种条件下各审一次。",
+   "concepts": [
+    "k-peer-review",
+    "k-benchmark"
+   ],
+   "paperId": "p-reviewer",
+   "quote": "The study covers 84 reviewers and 252 manuscripts, each reviewed once with drafted comments and once without.",
+   "page": 1,
+   "section": "2 Study design"
+  },
+  {
+   "id": "p-reviewer#method",
+   "kind": "method",
+   "text": "“论文库”条件下，模型只能引用本地 5,100 篇论文里存在的文献。",
+   "concepts": [
+    "k-library",
+    "k-agent"
+   ],
+   "paperId": "p-reviewer",
+   "quote": "In the library condition the model could only cite papers that were present in a local collection of 5,100 papers.",
+   "page": 1,
+   "section": "2 Study design"
+  },
+  {
+   "id": "p-reviewer#cite",
+   "kind": "result",
+   "text": "没有论文库时 27% 的引用无法核实，有论文库时降到 4%。",
+   "concepts": [
+    "k-library",
+    "k-hallucination"
+   ],
+   "paperId": "p-reviewer",
+   "quote": "Without a library, 27 percent of the cited works could not be verified; with the library the share fell to 4 percent.",
+   "page": 1,
+   "section": "3 Results"
+  },
+  {
+   "id": "p-reviewer#accept",
+   "kind": "result",
+   "text": "审稿人保留了 61% 的草稿意见，多数经过修改。",
+   "concepts": [
+    "k-peer-review",
+    "k-agent"
+   ],
+   "paperId": "p-reviewer",
+   "quote": "Reviewers kept 61 percent of the drafted comments, most often after editing them.",
+   "page": 1,
+   "section": "3 Results"
+  },
+  {
+   "id": "p-reviewer#novel",
+   "kind": "result",
+   "text": "近一半稿件的新颖性被模型高估，审稿人只纠正了其中三分之一。",
+   "concepts": [
+    "k-peer-review"
+   ],
+   "paperId": "p-reviewer",
+   "quote": "The model overstated novelty in nearly half of the manuscripts, and reviewers corrected only a third of these judgements.",
+   "page": 1,
+   "section": "3 Results"
+  },
+  {
+   "id": "p-reviewer#limit",
+   "kind": "limitation",
+   "text": "参与者知道自己在被研究，可能比平时更谨慎。",
+   "concepts": [
+    "k-peer-review"
+   ],
+   "paperId": "p-reviewer",
+   "quote": "Participants knew they were being studied, which may have made them more careful than usual.",
+   "page": 2,
+   "section": "4 Implications"
+  },
+  {
+   "id": "p-openweb#method",
+   "kind": "method",
+   "text": "同一个智能体对 140 份稿件各审两次：一次用网络检索，一次用 3,400 篇的自建论文库。",
+   "concepts": [
+    "k-agent",
+    "k-library"
+   ],
+   "paperId": "p-openweb",
+   "quote": "The same agent reviewed 140 manuscripts twice, once with web search and once with a library of 3,400 papers kept by the authors' group.",
+   "page": 1,
+   "section": "2 Comparison"
+  },
+  {
+   "id": "p-openweb#main",
+   "kind": "result",
+   "text": "论文库给出的证据 88% 相关，开放网络为 64%。",
+   "concepts": [
+    "k-library"
+   ],
+   "paperId": "p-openweb",
+   "quote": "Evidence drawn from the curated library was relevant in 88 percent of cases, against 64 percent for open-web search.",
+   "page": 1,
+   "section": "2 Comparison"
+  },
+  {
+   "id": "p-openweb#miss",
+   "kind": "limitation",
+   "text": "论文库漏掉了网络能找到的 21% 相关工作，几乎都是近一年发表的。",
+   "concepts": [
+    "k-library"
+   ],
+   "paperId": "p-openweb",
+   "quote": "The library missed 21 percent of the relevant work found on the web, nearly all of it published in the last year.",
+   "page": 2,
+   "section": "2 Comparison"
+  },
+  {
+   "id": "p-openweb#audit",
+   "kind": "result",
+   "text": "六个月后论文库引用全部可重新打开，17% 的网络来源已移动或改变。",
+   "concepts": [
+    "k-library",
+    "k-evidence"
+   ],
+   "paperId": "p-openweb",
+   "quote": "Every library citation could be reopened six months later, while 17 percent of the web sources had moved or changed.",
+   "page": 2,
+   "section": "3 Auditing"
+  },
+  {
+   "id": "p-openweb#claim",
+   "kind": "result",
+   "text": "智能体应先查论文库，库内无证据时明确报告，不要悄悄补上。",
+   "concepts": [
+    "k-agent",
+    "k-library"
+   ],
+   "paperId": "p-openweb",
+   "quote": "An agent should search the library first and report explicitly when the library holds no evidence, instead of filling the gap silently.",
+   "page": 2,
+   "section": "4 Recommendation"
+  },
+  {
+   "id": "p-tables#data",
+   "kind": "data",
+   "text": "逐格标注了 940 篇论文中的 2,700 张表，包括合并表头和单位。",
+   "concepts": [
+    "k-table",
+    "k-benchmark"
+   ],
+   "paperId": "p-tables",
+   "quote": "We annotated 2,700 tables from 940 papers cell by cell, including merged headers and units.",
+   "page": 1,
+   "section": "2 Evaluation"
+  },
+  {
+   "id": "p-tables#main",
+   "kind": "result",
+   "text": "有框线表格的单元格 F1 为 0.91，无框线为 0.72。",
+   "concepts": [
+    "k-table"
+   ],
+   "paperId": "p-tables",
+   "quote": "Cell-level F1 was 0.91 for tables with ruled lines and 0.72 for tables without them.",
+   "page": 1,
+   "section": "2 Evaluation"
+  },
+  {
+   "id": "p-tables#header",
+   "kind": "result",
+   "text": "44% 的错列来自合并的表头单元格。",
+   "concepts": [
+    "k-table"
+   ],
+   "paperId": "p-tables",
+   "quote": "Merged header cells caused 44 percent of the errors that attached a number to the wrong column.",
+   "page": 1,
+   "section": "2 Evaluation"
+  },
+  {
+   "id": "p-tables#method",
+   "kind": "method",
+   "text": "第二遍把抽出的数字与正文提到的数字比对，标出不一致的单元格。",
+   "concepts": [
+    "k-table",
+    "k-verification"
+   ],
+   "paperId": "p-tables",
+   "quote": "A second pass compares each extracted number with the numbers mentioned in the text and flags the cells that disagree.",
+   "page": 2,
+   "section": "3 Repair"
+  },
+  {
+   "id": "p-tables#limit",
+   "kind": "limitation",
+   "text": "跨页表格被算作两张表。",
+   "concepts": [
+    "k-table"
+   ],
+   "paperId": "p-tables",
+   "quote": "Tables that continue over a page break were counted as two tables.",
+   "page": 2,
+   "section": "4 Limitations"
+  },
+  {
+   "id": "p-concepts#method",
+   "kind": "method",
+   "text": "从每篇论文抽取概念，定义一致就合并，同段出现就连边。",
+   "concepts": [
+    "k-concept-graph"
+   ],
+   "paperId": "p-concepts",
+   "quote": "Concepts are extracted from every paper, merged when their definitions agree, and linked when they are discussed in the same passage.",
+   "page": 1,
+   "section": "2 The graph"
+  },
+  {
+   "id": "p-concepts#data",
+   "kind": "data",
+   "text": "46 位研究者在自己的论文库上使用了十周。",
+   "concepts": [
+    "k-benchmark"
+   ],
+   "paperId": "p-concepts",
+   "quote": "Forty-six researchers used the system with their own libraries for ten weeks.",
+   "page": 1,
+   "section": "2 The graph"
+  },
+  {
+   "id": "p-concepts#main",
+   "kind": "result",
+   "text": "配合图谱找回读过的段落，比只用搜索快 1.8 倍。",
+   "concepts": [
+    "k-concept-graph"
+   ],
+   "paperId": "p-concepts",
+   "quote": "Participants found a passage they had read before 1.8 times faster with the graph than with search alone.",
+   "page": 1,
+   "section": "3 Findings"
+  },
+  {
+   "id": "p-concepts#small",
+   "kind": "result",
+   "text": "少于 40 篇的论文库看不到收益。",
+   "concepts": [
+    "k-concept-graph",
+    "k-library"
+   ],
+   "paperId": "p-concepts",
+   "quote": "In libraries of fewer than forty papers the graph gave no measurable benefit.",
+   "page": 1,
+   "section": "3 Findings"
+  },
+  {
+   "id": "p-concepts#claim",
+   "kind": "result",
+   "text": "概念图谱应当可以编辑，因为使用者比抽取器更懂领域。",
+   "concepts": [
+    "k-concept-graph"
+   ],
+   "paperId": "p-concepts",
+   "quote": "A concept graph should stay editable, because its owner knows the field better than the extractor does.",
+   "page": 2,
+   "section": "4 Conclusion"
+  }
+ ],
+ "concepts": [
+  {
+   "id": "k-passage",
+   "name": "检索段落",
+   "english": "Retrieval passage",
+   "definition": "被编码、入索引并返回给使用者的文本单位；长度称为索引粒度。"
+  },
+  {
+   "id": "k-recall",
+   "name": "召回率 Recall@k",
+   "english": "Recall at k",
+   "definition": "前 k 条结果中找回的标准证据所占比例。"
+  },
+  {
+   "id": "k-dense",
+   "name": "稠密检索",
+   "english": "Dense retrieval",
+   "definition": "用向量相似度找段落，擅长换说法，不擅长罕见术语。"
+  },
+  {
+   "id": "k-sparse",
+   "name": "稀疏检索",
+   "english": "Sparse retrieval",
+   "definition": "按词面匹配的倒排索引，对罕见术语可靠。"
+  },
+  {
+   "id": "k-hybrid",
+   "name": "混合检索",
+   "english": "Hybrid retrieval",
+   "definition": "把稀疏与稠密两路结果融合排序。"
+  },
+  {
+   "id": "k-rerank",
+   "name": "重排",
+   "english": "Reranking",
+   "definition": "由更慢的模型通读候选段落后重新排序。"
+  },
+  {
+   "id": "k-layout",
+   "name": "版面分析",
+   "english": "Layout analysis",
+   "definition": "先识别页面上的块和阅读顺序，再抽取文字。"
+  },
+  {
+   "id": "k-table",
+   "name": "表格抽取",
+   "english": "Table extraction",
+   "definition": "把 PDF 里画出来的表格还原成行列结构。"
+  },
+  {
+   "id": "k-stance",
+   "name": "立场判断",
+   "english": "Stance detection",
+   "definition": "判断一段文字是支持还是反驳某个论断。"
+  },
+  {
+   "id": "k-evidence",
+   "name": "页级证据",
+   "english": "Page-level evidence",
+   "definition": "每条陈述都带页码和可在原文中找到的引句。"
+  },
+  {
+   "id": "k-verification",
+   "name": "论断核查",
+   "english": "Claim verification",
+   "definition": "用文献证据检查一条陈述是否成立。"
+  },
+  {
+   "id": "k-hallucination",
+   "name": "无依据陈述",
+   "english": "Unsupported statement",
+   "definition": "生成内容里找不到来源支持的部分，包括虚构引用。"
+  },
+  {
+   "id": "k-library",
+   "name": "自建论文库",
+   "english": "Curated library",
+   "definition": "由使用者维护、范围已知、可随时复查的论文集合。"
+  },
+  {
+   "id": "k-agent",
+   "name": "审稿智能体",
+   "english": "Review agent",
+   "definition": "检索文献、起草审稿意见并给出依据的程序。"
+  },
+  {
+   "id": "k-peer-review",
+   "name": "同行评议",
+   "english": "Peer review",
+   "definition": "由同领域研究者评判稿件的制度。"
+  },
+  {
+   "id": "k-citation",
+   "name": "引文先验",
+   "english": "Citation prior",
+   "definition": "利用论文之间的引用关系调整检索排序。"
+  },
+  {
+   "id": "k-concept-graph",
+   "name": "概念图谱",
+   "english": "Concept graph",
+   "definition": "由论文里的概念和它们的共现关系组成的图。"
+  },
+  {
+   "id": "k-benchmark",
+   "name": "评测数据",
+   "english": "Evaluation data",
+   "definition": "用来衡量方法好坏的问题、标注或参与者。"
+  }
+ ],
+ "links": [
+  {
+   "from": "k-hybrid",
+   "to": "k-sparse",
+   "label": "包含"
+  },
+  {
+   "from": "k-hybrid",
+   "to": "k-dense",
+   "label": "包含"
+  },
+  {
+   "from": "k-rerank",
+   "to": "k-passage",
+   "label": "影响最佳长度"
+  },
+  {
+   "from": "k-verification",
+   "to": "k-stance",
+   "label": "需要"
+  },
+  {
+   "from": "k-evidence",
+   "to": "k-hallucination",
+   "label": "减少"
+  },
+  {
+   "from": "k-library",
+   "to": "k-hallucination",
+   "label": "减少"
+  },
+  {
+   "from": "k-agent",
+   "to": "k-library",
+   "label": "查询"
+  },
+  {
+   "from": "k-agent",
+   "to": "k-peer-review",
+   "label": "辅助"
+  },
+  {
+   "from": "k-layout",
+   "to": "k-passage",
+   "label": "决定切分"
+  },
+  {
+   "from": "k-citation",
+   "to": "k-recall",
+   "label": "提高或降低"
+  },
+  {
+   "from": "k-concept-graph",
+   "to": "k-library",
+   "label": "索引"
+  },
+  {
+   "from": "k-verification",
+   "to": "k-evidence",
+   "label": "依赖"
+  }
+ ],
+ "claims": [
+  {
+   "id": "cl-passage",
+   "text": "段落级（约 180 词元）是最好的检索粒度",
+   "topic": "证据检索",
+   "evidence": [
+    {
+     "stance": "supports",
+     "note": "单阶段检索下段落最好",
+     "paperId": "p-granularity",
+     "quote": "Passages of about 180 tokens reached a recall at ten of 0.81, against 0.67 for whole sections and 0.74 for single sentences.",
+     "page": 1,
+     "section": "3 Results"
+    },
+    {
+     "stance": "refutes",
+     "note": "加入重排后 512 词元更好",
+     "paperId": "p-overlap",
+     "quote": "With a reranker, passages of 512 tokens reached a recall at ten of 0.86, compared with 0.83 for passages of 180 tokens.",
+     "page": 1,
+     "section": "3 Results"
+    },
+    {
+     "stance": "qualifies",
+     "note": "最佳长度取决于整条流水线",
+     "paperId": "p-overlap",
+     "quote": "The best passage length is a property of the whole pipeline and not of the text alone.",
+     "page": 2,
+     "section": "4 Discussion"
+    },
+    {
+     "stance": "qualifies",
+     "note": "原作者未测试重排",
+     "paperId": "p-granularity",
+     "quote": "We did not test a second-stage reranker, which may favour longer passages because it reads the full text of each candidate.",
+     "page": 2,
+     "section": "4 Limitations"
+    }
+   ]
+  },
+  {
+   "id": "cl-polarity",
+   "text": "稠密检索能区分支持与反驳的证据",
+   "topic": "审稿与核查",
+   "evidence": [
+    {
+     "stance": "refutes",
+     "note": "前五条中 38% 与论断矛盾",
+     "paperId": "p-polarity",
+     "quote": "Across six dense retrievers, 38 percent of the passages in the top five contradicted the claim they were retrieved for.",
+     "page": 1,
+     "section": "2 Polarity test"
+    },
+    {
+     "stance": "refutes",
+     "note": "需要单独的立场判断",
+     "paperId": "p-polarity",
+     "quote": "Retrieval alone does not verify a claim, and a separate step has to decide whether a passage supports or contradicts it.",
+     "page": 2,
+     "section": "3 Effect on readers"
+    },
+    {
+     "stance": "refutes",
+     "note": "真实引句也可能并不支持陈述",
+     "paperId": "p-grounded",
+     "quote": "Most of the remaining errors quote a real sentence that does not support the statement attached to it.",
+     "page": 2,
+     "section": "4 Remaining errors"
+    }
+   ]
+  },
+  {
+   "id": "cl-library",
+   "text": "自建论文库比开放网络更适合智能体审稿",
+   "topic": "审稿与核查",
+   "evidence": [
+    {
+     "stance": "supports",
+     "note": "证据相关率 88% 对 64%",
+     "paperId": "p-openweb",
+     "quote": "Evidence drawn from the curated library was relevant in 88 percent of cases, against 64 percent for open-web search.",
+     "page": 1,
+     "section": "2 Comparison"
+    },
+    {
+     "stance": "supports",
+     "note": "无法核实的引用从 27% 降到 4%",
+     "paperId": "p-reviewer",
+     "quote": "Without a library, 27 percent of the cited works could not be verified; with the library the share fell to 4 percent.",
+     "page": 1,
+     "section": "3 Results"
+    },
+    {
+     "stance": "supports",
+     "note": "半年后仍可全部复查",
+     "paperId": "p-openweb",
+     "quote": "Every library citation could be reopened six months later, while 17 percent of the web sources had moved or changed.",
+     "page": 2,
+     "section": "3 Auditing"
+    },
+    {
+     "stance": "qualifies",
+     "note": "会漏掉 21% 的新近工作",
+     "paperId": "p-openweb",
+     "quote": "The library missed 21 percent of the relevant work found on the web, nearly all of it published in the last year.",
+     "page": 2,
+     "section": "2 Comparison"
+    }
+   ]
+  },
+  {
+   "id": "cl-page",
+   "text": "页级证据让审阅意见更可靠也更快核对",
+   "topic": "审稿与核查",
+   "evidence": [
+    {
+     "stance": "supports",
+     "note": "无依据陈述 19% → 6%",
+     "paperId": "p-grounded",
+     "quote": "Requiring page-level evidence reduced unsupported statements from 19 percent to 6 percent.",
+     "page": 2,
+     "section": "3 Results"
+    },
+    {
+     "stance": "supports",
+     "note": "核对速度 2.3 倍",
+     "paperId": "p-grounded",
+     "quote": "Readers verified statements 2.3 times faster when the page and the passage were highlighted than when only the paper was named.",
+     "page": 2,
+     "section": "3 Results"
+    },
+    {
+     "stance": "qualifies",
+     "note": "找到引句是必要条件，不是充分条件",
+     "paperId": "p-grounded",
+     "quote": "Most of the remaining errors quote a real sentence that does not support the statement attached to it.",
+     "page": 2,
+     "section": "4 Remaining errors"
+    }
+   ]
+  },
+  {
+   "id": "cl-layout",
+   "text": "双栏排版会损害文本抽取与召回",
+   "topic": "PDF 解析",
+   "evidence": [
+    {
+     "stance": "supports",
+     "note": "23% 的页面被串栏",
+     "paperId": "p-layout",
+     "quote": "Plain extraction merged lines from both columns on 23 percent of the pages in our sample of 9,400 pages.",
+     "page": 1,
+     "section": "2 Measuring the damage"
+    },
+    {
+     "stance": "supports",
+     "note": "按版面切分后 0.72 → 0.81",
+     "paperId": "p-layout",
+     "quote": "Segmenting by layout raised recall at ten on two-column papers by 9 points, from 0.72 to 0.81.",
+     "page": 2,
+     "section": "3 Layout-aware segmentation"
+    },
+    {
+     "stance": "qualifies",
+     "note": "单栏论文没有差别",
+     "paperId": "p-layout",
+     "quote": "On single-column papers the difference was below one point and not significant.",
+     "page": 2,
+     "section": "4 Where it does not help"
+    }
+   ]
+  },
+  {
+   "id": "cl-hybrid",
+   "text": "混合检索在各类查询上都不差于单一路线",
+   "topic": "证据检索",
+   "evidence": [
+    {
+     "stance": "supports",
+     "note": "每组最好或并列最好",
+     "paperId": "p-hybrid",
+     "quote": "The fused ranking was the best or tied for best in every group and reached 0.84 recall at ten overall.",
+     "page": 1,
+     "section": "3 Results"
+    },
+    {
+     "stance": "supports",
+     "note": "补上稠密检索的稀有词短板",
+     "paperId": "p-hybrid",
+     "quote": "On rare-term queries the sparse index outperformed the dense one by 14 points of recall at ten.",
+     "page": 1,
+     "section": "3 Results"
+    },
+    {
+     "stance": "qualifies",
+     "note": "两路都没召回就无能为力",
+     "paperId": "p-hybrid",
+     "quote": "Fusion cannot recover a passage that neither list contains, which happens when a term is spelled differently in query and paper.",
+     "page": 2,
+     "section": "4 Limits of fusion"
+    }
+   ]
+  },
+  {
+   "id": "cl-citation",
+   "text": "引文关系总能提高文献检索效果",
+   "topic": "证据检索",
+   "evidence": [
+    {
+     "stance": "supports",
+     "note": "宽泛主题 0.71 → 0.79",
+     "paperId": "p-citation",
+     "quote": "For broad topical queries the prior raised recall at fifty from 0.71 to 0.79.",
+     "page": 1,
+     "section": "3 Results"
+    },
+    {
+     "stance": "refutes",
+     "note": "近一年论文下降 6 个百分点",
+     "paperId": "p-citation",
+     "quote": "For papers published within the last twelve months the prior lowered recall by 6 points, because new work has few incoming links.",
+     "page": 1,
+     "section": "3 Results"
+    },
+    {
+     "stance": "qualifies",
+     "note": "适合综览，不适合追新",
+     "paperId": "p-citation",
+     "quote": "Citation links are a useful prior for surveying a field and a harmful one for tracking its newest results.",
+     "page": 2,
+     "section": "4 Conclusion"
+    }
+   ]
+  },
+  {
+   "id": "cl-graph",
+   "text": "概念图谱能帮助长期阅读",
+   "topic": "阅读与知识库",
+   "evidence": [
+    {
+     "stance": "supports",
+     "note": "找回旧段落快 1.8 倍",
+     "paperId": "p-concepts",
+     "quote": "Participants found a passage they had read before 1.8 times faster with the graph than with search alone.",
+     "page": 1,
+     "section": "3 Findings"
+    },
+    {
+     "stance": "qualifies",
+     "note": "少于 40 篇时没有收益",
+     "paperId": "p-concepts",
+     "quote": "In libraries of fewer than forty papers the graph gave no measurable benefit.",
+     "page": 1,
+     "section": "3 Findings"
+    }
+   ]
+  }
+ ],
+ "highlights": [
+  {
+   "color": 0,
+   "note": "和 Petrov 2025 的结论对照着看，差别在有没有重排。",
+   "daysAgo": 1,
+   "paperId": "p-granularity",
+   "quote": "Passages of about 180 tokens reached a recall at ten of 0.81, against 0.67 for whole sections and 0.74 for single sentences.",
+   "page": 1,
+   "section": "3 Results"
+  },
+  {
+   "color": 3,
+   "note": "",
+   "daysAgo": 1,
+   "paperId": "p-granularity",
+   "quote": "We did not test a second-stage reranker, which may favour longer passages because it reads the full text of each candidate.",
+   "page": 2,
+   "section": "4 Limitations"
+  },
+  {
+   "color": 0,
+   "note": "23% 比预想高，导入时应该抽查双栏页面。",
+   "daysAgo": 0,
+   "paperId": "p-layout",
+   "quote": "Plain extraction merged lines from both columns on 23 percent of the pages in our sample of 9,400 pages.",
+   "page": 1,
+   "section": "2 Measuring the damage"
+  },
+  {
+   "color": 2,
+   "note": "",
+   "daysAgo": 2,
+   "paperId": "p-polarity",
+   "quote": "Across six dense retrievers, 38 percent of the passages in the top five contradicted the claim they were retrieved for.",
+   "page": 1,
+   "section": "2 Polarity test"
+  },
+  {
+   "color": 1,
+   "note": "审稿流程里要单独加立场判断。",
+   "daysAgo": 2,
+   "paperId": "p-polarity",
+   "quote": "Retrieval alone does not verify a claim, and a separate step has to decide whether a passage supports or contradicts it.",
+   "page": 2,
+   "section": "3 Effect on readers"
+  },
+  {
+   "color": 1,
+   "note": "",
+   "daysAgo": 0,
+   "paperId": "p-grounded",
+   "quote": "A statement is kept only if its quote is found on the named page after normalising spaces and hyphenation.",
+   "page": 1,
+   "section": "2 Method"
+  }
+ ],
+ "review": {
+  "id": "r-localrev",
+  "title": "LocalRev 投稿审阅",
+  "manuscriptId": "m-localrev",
+  "daysAgo": 1,
+  "agent": "审稿助手",
+  "seconds": 212,
+  "scope": [],
+  "findings": [
+   {
+    "id": "f1",
+    "verdict": "contradicted",
+    "severity": "major",
+    "title": "把稠密检索当作立场判断",
+    "comment": "库内证据与这句话相反：稠密检索器前五条结果中有 38% 与论断矛盾，支持与反驳的相似度几乎相同。这直接影响 LocalRev 给出的依据是否成立。",
+    "suggestion": "加入单独的立场判断步骤，或报告前若干条结果中矛盾证据的比例。",
+    "decision": "accepted",
+    "evidence": [
+     {
+      "stance": "refutes",
+      "note": "",
+      "paperId": "p-polarity",
+      "quote": "Across six dense retrievers, 38 percent of the passages in the top five contradicted the claim they were retrieved for.",
+      "page": 1,
+      "section": "2 Polarity test"
+     },
+     {
+      "stance": "refutes",
+      "note": "",
+      "paperId": "p-polarity",
+      "quote": "Retrieval alone does not verify a claim, and a separate step has to decide whether a passage supports or contradicts it.",
+      "page": 2,
+      "section": "3 Effect on readers"
+     }
+    ],
+    "paperId": "m-localrev",
+    "quote": "Dense retrievers capture the polarity of a claim, so no explicit stance detection is needed.",
+    "page": 1,
+    "section": "3 Retrieval"
+   },
+   {
+    "id": "f2",
+    "verdict": "contradicted",
+    "severity": "major",
+    "title": "忽略了双栏排版的影响",
+    "comment": "库内一篇 9,400 页的测量显示，普通抽取会在 23% 的页面上把两栏串行，受影响页面的召回率从 0.79 降到 0.52。稿件没有给出自己的检查结果。",
+    "suggestion": "抽样检查抽取质量，或改用按版面切分的抽取方式并重跑表 1。",
+    "decision": "open",
+    "evidence": [
+     {
+      "stance": "refutes",
+      "note": "",
+      "paperId": "p-layout",
+      "quote": "Plain extraction merged lines from both columns on 23 percent of the pages in our sample of 9,400 pages.",
+      "page": 1,
+      "section": "2 Measuring the damage"
+     },
+     {
+      "stance": "refutes",
+      "note": "",
+      "paperId": "p-layout",
+      "quote": "Every merged page lowers the chance that its evidence is found, and recall on affected pages falls from 0.79 to 0.52.",
+      "page": 1,
+      "section": "2 Measuring the damage"
+     }
+    ],
+    "paperId": "m-localrev",
+    "quote": "Column layout does not affect the quality of the extracted text, so no layout analysis was applied.",
+    "page": 1,
+    "section": "2 Corpus"
+   },
+   {
+    "id": "f3",
+    "verdict": "inconsistent",
+    "severity": "major",
+    "title": "正文与表 1 的数字不一致",
+    "comment": "摘要和正文写 Recall@10 为 0.89，表 1 中 LocalRev 的数值是 0.87。",
+    "suggestion": "核对原始结果，统一摘要、正文与表格。",
+    "decision": "open",
+    "evidence": [],
+    "paperId": "m-localrev",
+    "quote": "LocalRev reaches a recall at ten of 0.89 on the held-out questions, as shown in Table 1.",
+    "page": 2,
+    "section": "4 Results"
+   },
+   {
+    "id": "f4",
+    "verdict": "doubtful",
+    "severity": "major",
+    "title": "段落粒度的结论被说得过满",
+    "comment": "引用的 [1] 确实显示段落优于更大的单位，但只测了单阶段检索。稿件自己用了重排，而库内另一项研究在有重排时得到相反的结果（512 词元 0.86，180 词元 0.83）。",
+    "suggestion": "把“任何更大的单位”改为有条件的表述，并在 LocalRev 的流水线上比较 180 与 512 词元。",
+    "decision": "open",
+    "evidence": [
+     {
+      "stance": "supports",
+      "note": "",
+      "paperId": "p-granularity",
+      "quote": "Passages of about 180 tokens reached a recall at ten of 0.81, against 0.67 for whole sections and 0.74 for single sentences.",
+      "page": 1,
+      "section": "3 Results"
+     },
+     {
+      "stance": "refutes",
+      "note": "",
+      "paperId": "p-overlap",
+      "quote": "With a reranker, passages of 512 tokens reached a recall at ten of 0.86, compared with 0.83 for passages of 180 tokens.",
+      "page": 1,
+      "section": "3 Results"
+     },
+     {
+      "stance": "qualifies",
+      "note": "",
+      "paperId": "p-granularity",
+      "quote": "We did not test a second-stage reranker, which may favour longer passages because it reads the full text of each candidate.",
+      "page": 2,
+      "section": "4 Limitations"
+     }
+    ],
+    "paperId": "m-localrev",
+    "quote": "Paragraph-sized passages are better than any larger unit [1], and we index paragraphs of about 180 tokens.",
+    "page": 1,
+    "section": "3 Retrieval"
+   },
+   {
+    "id": "f5",
+    "verdict": "contradicted",
+    "severity": "minor",
+    "title": "引文先验并非处处有效",
+    "comment": "库内证据显示引文先验让近 12 个月论文的召回率下降 6 个百分点，“in all settings”不成立，且原句没有给出引用。",
+    "suggestion": "限定适用范围，并对近期论文关闭该先验。",
+    "decision": "open",
+    "evidence": [
+     {
+      "stance": "refutes",
+      "note": "",
+      "paperId": "p-citation",
+      "quote": "For papers published within the last twelve months the prior lowered recall by 6 points, because new work has few incoming links.",
+      "page": 1,
+      "section": "3 Results"
+     },
+     {
+      "stance": "supports",
+      "note": "",
+      "paperId": "p-citation",
+      "quote": "For broad topical queries the prior raised recall at fifty from 0.71 to 0.79.",
+      "page": 1,
+      "section": "3 Results"
+     }
+    ],
+    "paperId": "m-localrev",
+    "quote": "Following the citation graph improves retrieval in all settings, and LocalRev applies a citation prior to every query.",
+    "page": 1,
+    "section": "3 Retrieval"
+   },
+   {
+    "id": "f6",
+    "verdict": "uncited",
+    "severity": "minor",
+    "title": "关键陈述缺少引用",
+    "comment": "“审稿人会接受大部分意见”没有给出处。库内有一项对照研究报告保留率为 61%，且多数经过修改；同一研究还指出新颖性判断不可靠。",
+    "suggestion": "引用该研究，并说明这是推测，不是 LocalRev 的结果。",
+    "decision": "open",
+    "evidence": [
+     {
+      "stance": "supports",
+      "note": "",
+      "paperId": "p-reviewer",
+      "quote": "Reviewers kept 61 percent of the drafted comments, most often after editing them.",
+      "page": 1,
+      "section": "3 Results"
+     },
+     {
+      "stance": "qualifies",
+      "note": "",
+      "paperId": "p-reviewer",
+      "quote": "The model overstated novelty in nearly half of the manuscripts, and reviewers corrected only a third of these judgements.",
+      "page": 1,
+      "section": "3 Results"
+     }
+    ],
+    "paperId": "m-localrev",
+    "quote": "Reviewers accept most of the comments drafted by such systems, and we expect the same for LocalRev.",
+    "page": 2,
+    "section": "4 Results"
+   },
+   {
+    "id": "f7",
+    "verdict": "inconsistent",
+    "severity": "minor",
+    "title": "语料规模前后不一",
+    "comment": "第 2 节写 212 篇，第 5 节写 198 篇。",
+    "suggestion": "统一数字；若有剔除，说明剔除标准。",
+    "decision": "accepted",
+    "evidence": [],
+    "paperId": "m-localrev",
+    "quote": "The corpus of 198 papers is small, and results may change with a larger library.",
+    "page": 2,
+    "section": "5 Limitations"
+   },
+   {
+    "id": "f8",
+    "verdict": "supported",
+    "severity": "note",
+    "title": "论文库优于开放网络：有据，但代价没提",
+    "comment": "库内证据支持精度更高（88% 对 64%）。同一来源也指出论文库会漏掉 21% 的相关新工作，稿件应在局限中说明。",
+    "suggestion": "在第 5 节补充覆盖率的代价，并说明库内无证据时智能体如何报告。",
+    "decision": "open",
+    "evidence": [
+     {
+      "stance": "supports",
+      "note": "",
+      "paperId": "p-openweb",
+      "quote": "Evidence drawn from the curated library was relevant in 88 percent of cases, against 64 percent for open-web search.",
+      "page": 1,
+      "section": "2 Comparison"
+     },
+     {
+      "stance": "qualifies",
+      "note": "",
+      "paperId": "p-openweb",
+      "quote": "The library missed 21 percent of the relevant work found on the web, nearly all of it published in the last year.",
+      "page": 2,
+      "section": "2 Comparison"
+     }
+    ],
+    "paperId": "m-localrev",
+    "quote": "A curated library gives more precise evidence than open-web search [8], and we therefore restrict the agent to the library.",
+    "page": 1,
+    "section": "1 Introduction"
+   },
+   {
+    "id": "f9",
+    "verdict": "supported",
+    "severity": "note",
+    "title": "页级证据加快核对：有据",
+    "comment": "与库内研究一致：高亮到页面和段落时核对速度是只给论文名的 2.3 倍。原句缺引用。",
+    "suggestion": "补上引用即可。",
+    "decision": "dismissed",
+    "evidence": [
+     {
+      "stance": "supports",
+      "note": "",
+      "paperId": "p-grounded",
+      "quote": "Readers verified statements 2.3 times faster when the page and the passage were highlighted than when only the paper was named.",
+      "page": 2,
+      "section": "3 Results"
+     }
+    ],
+    "paperId": "m-localrev",
+    "quote": "Showing the page and the passage makes comments faster to verify.",
+    "page": 2,
+    "section": "4 Results"
+   }
+  ]
+ },
+ "calls": [
+  {
+   "minutesAgo": 14,
+   "agent": "审稿助手",
+   "tool": "search_evidence",
+   "query": "dense retrieval polarity contradicted claims",
+   "hits": 6,
+   "ms": 184,
+   "ok": true,
+   "papers": [
+    "p-polarity",
+    "p-grounded"
+   ]
+  },
+  {
+   "minutesAgo": 15,
+   "agent": "审稿助手",
+   "tool": "get_claim",
+   "query": "稠密检索能区分支持与反驳的证据",
+   "hits": 3,
+   "ms": 41,
+   "ok": true,
+   "papers": [
+    "p-polarity",
+    "p-grounded"
+   ]
+  },
+  {
+   "minutesAgo": 16,
+   "agent": "审稿助手",
+   "tool": "search_evidence",
+   "query": "two-column layout text extraction quality",
+   "hits": 5,
+   "ms": 171,
+   "ok": true,
+   "papers": [
+    "p-layout",
+    "p-tables"
+   ]
+  },
+  {
+   "minutesAgo": 18,
+   "agent": "审稿助手",
+   "tool": "open_passage",
+   "query": "Reading Two-Column Papers · 第 1 页",
+   "hits": 1,
+   "ms": 28,
+   "ok": true,
+   "papers": [
+    "p-layout"
+   ]
+  },
+  {
+   "minutesAgo": 47,
+   "agent": "综述写作",
+   "tool": "search_evidence",
+   "query": "citation prior recent papers recall",
+   "hits": 4,
+   "ms": 162,
+   "ok": true,
+   "papers": [
+    "p-citation"
+   ]
+  },
+  {
+   "minutesAgo": 52,
+   "agent": "综述写作",
+   "tool": "find_similar",
+   "query": "Citation Graphs as a Prior for Literature Retrieval",
+   "hits": 5,
+   "ms": 96,
+   "ok": true,
+   "papers": [
+    "p-citation",
+    "p-hybrid"
+   ]
+  },
+  {
+   "minutesAgo": 190,
+   "agent": "审稿助手",
+   "tool": "search_evidence",
+   "query": "quantum error correction decoder",
+   "hits": 0,
+   "ms": 133,
+   "ok": true,
+   "papers": []
+  },
+  {
+   "minutesAgo": 1450,
+   "agent": "综述写作",
+   "tool": "list_papers",
+   "query": "合集：审稿与核查",
+   "hits": 5,
+   "ms": 22,
+   "ok": true,
+   "papers": []
+  },
+  {
+   "minutesAgo": 1466,
+   "agent": "综述写作",
+   "tool": "search_evidence",
+   "query": "local library versus open web for agents",
+   "hits": 7,
+   "ms": 205,
+   "ok": true,
+   "papers": [
+    "p-openweb",
+    "p-reviewer"
+   ]
+  },
+  {
+   "minutesAgo": 2900,
+   "agent": "实验脚本",
+   "tool": "search_evidence",
+   "query": "passage length reranker",
+   "hits": 0,
+   "ms": 0,
+   "ok": false,
+   "papers": []
+  },
+  {
+   "minutesAgo": 2904,
+   "agent": "实验脚本",
+   "tool": "list_papers",
+   "query": "全部",
+   "hits": 14,
+   "ms": 25,
+   "ok": true,
+   "papers": []
+  },
+  {
+   "minutesAgo": 4400,
+   "agent": "审稿助手",
+   "tool": "get_paper",
+   "query": "p-reviewer",
+   "hits": 1,
+   "ms": 19,
+   "ok": true,
+   "papers": [
+    "p-reviewer"
+   ]
+  }
+ ],
+ "dailyCalls": [
+  4,
+  9,
+  6,
+  14,
+  11,
+  3,
+  0,
+  8,
+  17,
+  12,
+  22,
+  9,
+  5,
+  12
+ ],
+ "keys": [
+  {
+   "id": "key-review",
+   "name": "审稿助手",
+   "prefix": "pb_demo_rv",
+   "scopes": [
+    "search",
+    "read",
+    "claims"
+   ],
+   "created": 20,
+   "enabled": true
+  },
+  {
+   "id": "key-survey",
+   "name": "综述写作",
+   "prefix": "pb_demo_sv",
+   "scopes": [
+    "search",
+    "read"
+   ],
+   "created": 11,
+   "enabled": true
+  },
+  {
+   "id": "key-script",
+   "name": "实验脚本",
+   "prefix": "pb_demo_lab",
+   "scopes": [
+    "read"
+   ],
+   "created": 6,
+   "enabled": false
+  }
+ ]
+}

@@ -1,0 +1,25 @@
+# Local personal paper library & personal research errata (kept local, never published)
+/library/
+/docs/旧笔记更正.md
+
+# Local release & packaging outputs
+/dist/
+client/packages/**/build/
+client/packages/**/.dart_tool/
+client/packages/**/.flutter-plugins-dependencies
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+Desktop.ini
+.idea/
+.vscode/
+*.swp
+*.log
+*.tmp
+
+# Python tool caches
+__pycache__/
+*.py[cod]
+.venv/
+venv/

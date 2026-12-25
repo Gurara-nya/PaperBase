@@ -1,0 +1,129 @@
+name: Release Desktop Packages (macOS & Windows)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    name: Build macOS Universal DMG
+    runs-on: macos-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: client
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: 'stable'
+          cache: true
+
+      - name: Install dependencies & analyze
+        run: |
+          flutter pub get
+          flutter analyze
+
+      - name: Build macOS Universal App & DMG
+        run: |
+          bash tool/build_macos.sh
+          cd build/macos
+          dmg=$(ls PaperBase-*-macos.dmg)
+          shasum -a 256 "$dmg" > "$dmg.sha256"
+          cat "$dmg.sha256"
+
+      - name: Upload macOS DMG Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: paperbase-macos-universal
+          path: |
+            client/build/macos/PaperBase-*-macos.dmg
+            client/build/macos/PaperBase-*-macos.dmg.sha256
+          if-no-files-found: error
+
+  build-windows-x64:
+    name: Build Windows x64 Portable
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: client
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: 'stable'
+          cache: true
+
+      - name: Install dependencies & test
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test
+
+      - name: Build & Package Windows x64 Zip
+        run: |
+          flutter build windows --release
+          $pubspec = Get-Content pubspec.yaml -Raw
+          if ($pubspec -match '(?m)^version:\s*([^\s+]+)') {
+            $version = $Matches[1]
+          } else {
+            $version = '0.1.0'
+          }
+          $outDir = Join-Path (Get-Location) 'build\dist'
+          $stageDir = Join-Path $outDir 'PaperBase'
+          New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
+          Copy-Item -Recurse -Force 'build\windows\x64\runner\Release\*' $stageDir
+          $zipName = "PaperBase-$version-windows-x64.zip"
+          $zipPath = Join-Path $outDir $zipName
+          Compress-Archive -Path $stageDir -DestinationPath $zipPath -Force
+          $hash = (Get-FileHash -Algorithm SHA256 $zipPath).Hash.ToLower()
+          Set-Content -Path "$zipPath.sha256" -Value "$hash  $zipName" -Encoding ascii
+          Write-Host "$hash  $zipName"
+
+      - name: Upload Windows x64 Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: paperbase-windows-x64
+          path: |
+            client/build/dist/PaperBase-*-windows-x64.zip
+            client/build/dist/PaperBase-*-windows-x64.zip.sha256
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs:
+      - build-macos
+      - build-windows-x64
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-assets/*
+          generate_release_notes: true
+          body: |
+            ### 安装说明
+
+            - **macOS（Apple Silicon 与 Intel 通用，macOS 12.0+）**：下载 `PaperBase-*-macos.dmg`，打开后将 `PaperBase.app` 拖入 `Applications`。由于未附加苹果付费开发者签名，首次打开若提示无法验证，请前往 **系统设置 → 隐私与安全性** 底部点击一次 **仍要打开**。
+            - **Windows（64 位）**：下载 `PaperBase-*-windows-x64.zip`，完整解压后运行 `PaperBase\PaperBase.exe`。
