@@ -1,12 +1,10 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/messages.dart';
-import '../../data/pdf_source.dart';
 import '../../data/settings.dart';
 import '../../model/model.dart';
 import '../../state/state.dart';
@@ -45,6 +43,8 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
   var _tab = ReaderTab.knowledge;
   var _draft = '';
   var _wide = true;
+  int? _probedRemoteBytes;
+  bool _probingHead = false;
 
   @override
   void initState() {
@@ -172,14 +172,56 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
   @override
   Widget build(BuildContext context) {
     final paper = ref.watch(paperProvider(widget.paperId));
-    final (panel, tint) = ref.watch(
-      settingsProvider.select((state) => (state.readerPanel, state.readerTint)),
+    final (panel, tint, nasReady) = ref.watch(
+      settingsProvider.select(
+        (state) => (
+          state.readerPanel,
+          state.readerTint,
+          state.nasEnabled && state.hasNasEndpoint,
+        ),
+      ),
     );
-    final store = ref.watch(storeProvider);
-    final source = paper == null ? null : pdfRefOf(paper, store);
-    final path = paper == null ? null : pdfPathOf(paper, store);
-    final missing =
-        source == null || (path != null && !File(path).existsSync());
+    ref.watch(pdfCacheRevisionProvider);
+    final refreshGen = ref.watch(
+      nasSyncProvider.select((s) => s.generationOf(widget.paperId)),
+    );
+    final cacheMgr = ref.watch(pdfCacheManagerProvider);
+    final source = paper == null
+        ? null
+        : cacheMgr.readerRefOf(
+            paper,
+            generation: refreshGen,
+            resolvedRemoteBytes: _probedRemoteBytes,
+          );
+    if (paper != null &&
+        source == null &&
+        nasReady &&
+        paper.hasFile &&
+        paper.bytes <= 0 &&
+        !_probingHead &&
+        _probedRemoteBytes == null) {
+      _probingHead = true;
+      unawaited(
+        ref.read(nasHttpClientProvider).headPdf(paper.id).then((head) {
+          if (mounted) {
+            setState(() {
+              _probingHead = false;
+              _probedRemoteBytes = head?.bytes ?? -1;
+            });
+          }
+        }).catchError((_) {
+          if (mounted) {
+            setState(() {
+              _probingHead = false;
+              _probedRemoteBytes = -1;
+            });
+          }
+        }),
+      );
+    }
+    final waitingHead =
+        paper != null && source == null && _probingHead && nasReady;
+    final missing = !waitingHead && source == null;
     return CallbackShortcuts(
       bindings: _shortcuts,
       child: ReaderScope(
@@ -194,7 +236,14 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
                 open: _wide && panel && paper != null,
                 width: 400,
                 maxShare: 0.5,
-                page: _pages(paper, source, missing, tint, panel && _wide),
+                page: _pages(
+                  paper,
+                  source,
+                  waitingHead,
+                  missing,
+                  tint,
+                  panel && _wide,
+                ),
                 pane: paper == null
                     ? null
                     : ReaderPanel(
@@ -245,6 +294,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
   Widget _pages(
     Paper? paper,
     dynamic source,
+    bool waitingHead,
     bool missing,
     ReaderTint tint,
     bool panel,
@@ -274,8 +324,10 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
       builder: (context) => Padding(
         padding: EdgeInsets.only(top: context.appBarInset),
         child: StateSwap(
-          state: paper == null || missing,
-          child: paper == null || missing
+          state: (paper == null, waitingHead, missing),
+          child: waitingHead
+              ? const Center(child: ActivityIndicator())
+              : paper == null || missing
               ? EmptyState(
                   glyph: AppGlyphs.importFile,
                   title: paper == null ? '这篇论文已移出论文库' : '找不到原文',

@@ -15,6 +15,7 @@ import 'importer.dart' show newId;
 import 'knowledge_search.dart';
 import 'metadata_lookup.dart';
 import 'pdf_extractor.dart';
+import 'pdf_source.dart';
 import 'settings.dart';
 import 'store.dart';
 
@@ -48,6 +49,7 @@ class LocalBackend with KnowledgeAnswers implements PaperBackend {
     this.onKnowledgeChanged,
     this.onExternalSync,
     this.embeddedHighlightReader,
+    this.remoteAsk,
     MetadataLookup? lookup,
     this.pdfReader,
   }) : _own = initialKnowledge,
@@ -65,6 +67,7 @@ class LocalBackend with KnowledgeAnswers implements PaperBackend {
     PaperSyncCallback? onExternalSync,
     Future<List<Highlight>> Function(Paper paper, List<String> pages)?
     embeddedHighlightReader,
+    Future<PaperQaRecord?> Function(Paper paper, String question)? remoteAsk,
     MetadataLookup? lookup,
     PdfPagesReader? pdfReader,
   }) async {
@@ -104,6 +107,7 @@ class LocalBackend with KnowledgeAnswers implements PaperBackend {
       onKnowledgeChanged: onKnowledgeChanged,
       onExternalSync: onExternalSync,
       embeddedHighlightReader: embeddedHighlightReader,
+      remoteAsk: remoteAsk,
       lookup: lookup,
       pdfReader: pdfReader,
     );
@@ -117,6 +121,8 @@ class LocalBackend with KnowledgeAnswers implements PaperBackend {
   final PaperSyncCallback? onExternalSync;
   final Future<List<Highlight>> Function(Paper paper, List<String> pages)?
   embeddedHighlightReader;
+  final Future<PaperQaRecord?> Function(Paper paper, String question)?
+  remoteAsk;
   final MetadataLookup lookup;
   final PdfPagesReader? pdfReader;
 
@@ -205,6 +211,14 @@ class LocalBackend with KnowledgeAnswers implements PaperBackend {
     }
     if (paper.demo) {
       return sample.canIndex(paper);
+    }
+    // Never attempt background local PDFium extraction on a remote NAS paper
+    // whose PDF has not been downloaded to this device's local cache yet.
+    if (!paper.file.startsWith('asset:') && pdfReader == null) {
+      final path = pdfPathOf(paper, store);
+      if (path == null || !File(path).existsSync()) {
+        return false;
+      }
     }
     if (_hasOwnKnowledgeFor(paper.id)) {
       return true;
@@ -581,6 +595,14 @@ class LocalBackend with KnowledgeAnswers implements PaperBackend {
     });
   }
 
+  /// Replaces the local extracted knowledge base with an authoritative bundle
+  /// streamed from the NAS SQLite server.
+  Future<void> replaceSyncedKnowledge(KnowledgeBase synced) async {
+    _own = synced;
+    await _saveOwnKnowledge();
+    scheduleManifestRefresh();
+  }
+
   @override
   Stream<AnswerPart> ask(Paper paper, String question) async* {
     if (_own.items.any((item) => item.passage.paperId == paper.id) ||
@@ -592,6 +614,15 @@ class LocalBackend with KnowledgeAnswers implements PaperBackend {
     }
     final pages = await loadPages(paper);
     if (pages == null || pages.isEmpty) {
+      if (remoteAsk != null &&
+          readSettings().nasEnabled &&
+          readSettings().hasNasEndpoint) {
+        final rec = await remoteAsk!(paper, question);
+        if (rec != null) {
+          yield AnswerPart(rec.answer, passages: rec.passages, done: true);
+          return;
+        }
+      }
       throw const BackendMissing('这篇论文还没有整理出知识，也没有可读取的文字层');
     }
     await Future<void>.delayed(const Duration(milliseconds: 240));

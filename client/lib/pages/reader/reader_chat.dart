@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/messages.dart';
 import '../../model/model.dart';
 import '../../state/state.dart';
 import '../../ui/ui.dart';
@@ -78,7 +79,12 @@ class _ReaderChatState extends ConsumerState<ReaderChat> {
                 itemCount: turns.length,
                 itemBuilder: (context, index) {
                   final at = turns.length - 1 - index;
-                  return _Turn(key: ValueKey(at), turn: turns[at]);
+                  final turn = turns[at];
+                  return _Turn(
+                    key: ValueKey(turn.id.isEmpty ? at : turn.id),
+                    paperId: widget.paper.id,
+                    turn: turn,
+                  );
                 },
               ),
               SpringFade(
@@ -199,16 +205,38 @@ class _Starters extends StatelessWidget {
   }
 }
 
-class _Turn extends StatelessWidget {
-  const _Turn({super.key, required this.turn});
+class _Turn extends ConsumerWidget {
+  const _Turn({super.key, required this.paperId, required this.turn});
 
+  final String paperId;
   final ChatTurn turn;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final colorScheme = context.colorScheme;
     final waiting = !turn.done && turn.answer.isEmpty;
-    return SpringBuilder(
+    final canManage = turn.done && turn.id.isNotEmpty && turn.error.isEmpty;
+    return ContextMenuRegion(
+      menuBuilder: (_) => canManage
+          ? [
+              PopupMenuItem(
+                label: '复制问答',
+                glyph: AppGlyphs.copy,
+                onPressed: () => unawaited(
+                  copyText('Q: ${turn.question}\n\nA: ${turn.answer}'),
+                ),
+              ),
+              PopupMenuItem(
+                label: '删除这条问答',
+                glyph: AppGlyphs.delete,
+                danger: true,
+                onPressed: () => ref
+                    .read(chatProvider(paperId).notifier)
+                    .removeTurn(turn.id),
+              ),
+            ]
+          : const [],
+      child: SpringBuilder(
       from: 0,
       value: 1,
       spring: Springs.layout,
@@ -293,11 +321,29 @@ class _Turn extends StatelessWidget {
                               namesPaper: false,
                               level: SurfaceLevel.card,
                             ),
+                        if (turn.done &&
+                            (turn.actor.isNotEmpty || turn.createdAt != null))
+                          Padding(
+                            key: const ValueKey('meta'),
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                            child: Text(
+                              [
+                                if (turn.actor.isNotEmpty) turn.actor,
+                                if (turn.createdAt != null)
+                                  relativeTime(turn.createdAt!),
+                              ].join(' · '),
+                              style: AppTextStyle.caption1
+                                  .of(context)
+                                  .toTabular
+                                  .copyWith(color: colorScheme.onSurfaceVariant),
+                            ),
+                          ),
                       ],
                     ),
             ),
           ],
         ),
+      ),
       ),
     );
   }

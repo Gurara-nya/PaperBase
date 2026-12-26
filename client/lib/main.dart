@@ -18,6 +18,8 @@ import 'data/importer.dart';
 import 'data/local_backend.dart';
 import 'data/lumina_bridge.dart';
 import 'data/mcp_server.dart';
+import 'data/nas_http.dart';
+import 'data/pdf_cache_manager.dart';
 import 'data/pdf_extractor.dart';
 import 'data/settings.dart';
 import 'data/store.dart';
@@ -61,9 +63,27 @@ Future<void> main(List<String> arguments) async {
     final pendingNotes = pendingJson == null
         ? const <PendingNote>[]
         : pendingJson.list('notes', PendingNote.fromJson);
+    final qaJson = await store.read('index/qa_history');
+    final savedQa = qaJson == null
+        ? const <PaperQaRecord>[]
+        : qaJson.list('records', PaperQaRecord.fromJson);
+    final histJson = await store.read('index/paper_history');
+    final savedHistory = histJson == null
+        ? const <PaperHistoryEntry>[]
+        : histJson.list('history', PaperHistoryEntry.fromJson);
     final sample = await DemoBackend.load();
 
     late final ProviderContainer container;
+    final nasClient = NasHttpClient(
+      readSettings: () => container.read(settingsProvider),
+    );
+    final pdfCache = await PdfCacheManager.open(
+      store: store,
+      client: nasClient,
+      readSettings: () => container.read(settingsProvider),
+      onCacheChanged: () =>
+          container.read(pdfCacheRevisionProvider.notifier).bump(),
+    );
     final backend = activeBackend = await LocalBackend.open(
       store,
       sample,
@@ -73,6 +93,9 @@ Future<void> main(List<String> arguments) async {
           container.read(knowledgeRevisionProvider.notifier).bump(),
       embeddedHighlightReader: (paper, pages) =>
           LuminaBridge.readEmbeddedHighlights(paper, store, pages: pages),
+      remoteAsk: (paper, question) => container
+          .read(nasSyncProvider.notifier)
+          .askRemoteAndSave(paper, question),
       onExternalSync: ({
         learned = const [],
         markedReady = const [],
@@ -112,8 +135,12 @@ Future<void> main(List<String> arguments) async {
       overrides: [
         storeProvider.overrideWithValue(store),
         backendProvider.overrideWithValue(backend),
+        nasHttpClientProvider.overrideWithValue(nasClient),
+        pdfCacheManagerProvider.overrideWithValue(pdfCache),
         savedSettingsProvider.overrideWithValue(settings),
         savedPendingNotesProvider.overrideWithValue(pendingNotes),
+        savedQaRecordsProvider.overrideWithValue(savedQa),
+        savedPaperHistoryProvider.overrideWithValue(savedHistory),
         savedLibraryProvider.overrideWithValue(
           saved == null ? const Library() : Library.fromJson(saved),
         ),
@@ -130,9 +157,11 @@ Future<void> main(List<String> arguments) async {
       container
           .read(settingsProvider.notifier)
           .change((state) => state.copyWith(demoOffered: true));
-    } else {
+    } else if (!settings.nasEnabled) {
       await _reconcileRestoredReadyPapers(container, store, backend);
     }
+
+    unawaited(container.read(nasSyncProvider.notifier).initializeAndStart());
 
     if (readsFolders) {
       await backend.startWatchingIndex();
@@ -174,6 +203,9 @@ Future<void> main(List<String> arguments) async {
       onResume: () {
         unawaited(backend.reloadExternalChanges());
         unawaited(LuminaBridge.checkPendingSyncs());
+        if (container.read(settingsProvider).nasEnabled) {
+          unawaited(container.read(nasSyncProvider.notifier).syncNow());
+        }
       },
     );
 

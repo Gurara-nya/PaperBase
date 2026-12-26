@@ -18,8 +18,11 @@ Desktop.ini
 *.log
 *.tmp
 
-# Python tool caches
+# Python tool caches & local SQLite databases
 __pycache__/
 *.py[cod]
 .venv/
 venv/
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm

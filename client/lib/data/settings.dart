@@ -147,6 +147,12 @@ class AppSettings {
     this.luminaPath = '',
     this.preferLumina = false,
     this.citationStyle = CitationStyle.bibtex,
+    this.nasEnabled = false,
+    this.nasPublicUrl = '',
+    this.nasLanUrl = '',
+    this.nasToken = '',
+    this.deviceName = '',
+    this.cacheMaxBytes = 0,
     this.window,
     this.demoOffered = false,
   });
@@ -183,6 +189,12 @@ class AppSettings {
       CitationStyle.values,
       CitationStyle.bibtex,
     ),
+    nasEnabled: json.flag('nasEnabled'),
+    nasPublicUrl: json.str('nasPublicUrl'),
+    nasLanUrl: json.str('nasLanUrl'),
+    nasToken: json.str('nasToken'),
+    deviceName: json.str('deviceName'),
+    cacheMaxBytes: json.integer('cacheMaxBytes', 0),
     window: WindowGeometry.fromJson(json.object('window')),
     demoOffered: json.flag('demoOffered'),
   );
@@ -223,6 +235,20 @@ class AppSettings {
   /// Opens PDFs in Lumina PDF instead of the built-in reader when available.
   final bool preferLumina;
   final CitationStyle citationStyle;
+
+  /// Bidirectional streaming sync with a self-hosted PaperBase NAS server
+  /// (directly on LAN or forwarded via a public HTTPS VPS relay).
+  final bool nasEnabled;
+  final String nasPublicUrl;
+  final String nasLanUrl;
+  final String nasToken;
+  final String deviceName;
+
+  /// Local PDF cache limit in bytes. `0` (default) means unlimited (`无上限`),
+  /// keeping downloaded PDFs cached permanently until modified on NAS or
+  /// manually refreshed/cleared.
+  final int cacheMaxBytes;
+
   final WindowGeometry? window;
 
   /// The sample library was put in once; removing it is final.
@@ -253,6 +279,12 @@ class AppSettings {
     String? luminaPath,
     bool? preferLumina,
     CitationStyle? citationStyle,
+    bool? nasEnabled,
+    String? nasPublicUrl,
+    String? nasLanUrl,
+    String? nasToken,
+    String? deviceName,
+    int? cacheMaxBytes,
     WindowGeometry? window,
     bool? demoOffered,
   }) => AppSettings(
@@ -279,6 +311,12 @@ class AppSettings {
     luminaPath: luminaPath ?? this.luminaPath,
     preferLumina: preferLumina ?? this.preferLumina,
     citationStyle: citationStyle ?? this.citationStyle,
+    nasEnabled: nasEnabled ?? this.nasEnabled,
+    nasPublicUrl: nasPublicUrl ?? this.nasPublicUrl,
+    nasLanUrl: nasLanUrl ?? this.nasLanUrl,
+    nasToken: nasToken ?? this.nasToken,
+    deviceName: deviceName ?? this.deviceName,
+    cacheMaxBytes: cacheMaxBytes ?? this.cacheMaxBytes,
     window: window ?? this.window,
     demoOffered: demoOffered ?? this.demoOffered,
   );
@@ -307,7 +345,17 @@ class AppSettings {
     'luminaPath': luminaPath,
     'preferLumina': preferLumina,
     'citationStyle': citationStyle.name,
+    'nasEnabled': nasEnabled,
+    'nasPublicUrl': nasPublicUrl,
+    'nasLanUrl': nasLanUrl,
+    'nasToken': nasToken,
+    'deviceName': deviceName,
+    'cacheMaxBytes': cacheMaxBytes,
     'window': window?.toJson(),
     'demoOffered': demoOffered,
   };
+
+  bool get hasNasEndpoint =>
+      nasToken.trim().isNotEmpty &&
+      (nasPublicUrl.trim().isNotEmpty || nasLanUrl.trim().isNotEmpty);
 }

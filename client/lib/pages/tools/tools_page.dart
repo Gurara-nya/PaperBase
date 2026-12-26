@@ -11,6 +11,7 @@ import 'agent_page.dart';
 import 'backup_page.dart';
 import 'calls_page.dart';
 import 'intake_page.dart';
+import 'nas_sync_page.dart';
 import 'queue_page.dart';
 import 'reading_page.dart';
 import 'shortcuts_page.dart';
@@ -36,6 +37,7 @@ class ToolsPage extends ConsumerWidget {
       pendingNotesProvider.select((notes) => notes.length),
     );
     final service = ref.watch(agentServiceProvider);
+    final nasSync = ref.watch(nasSyncProvider);
     final keys = library.keys.where((key) => key.enabled).length;
     Widget value(String text) => _Value(text);
     return Scaffold(
@@ -69,6 +71,20 @@ class ToolsPage extends ConsumerWidget {
                 title: const Text('整理与查重'),
                 trailing: value(troubles == 0 ? '一切正常' : '$troubles 处待处理'),
                 widget: const UpkeepPage(),
+              ),
+              ListItem.open(
+                leading: const GlyphIcon(AppGlyphs.proxies),
+                title: const Text(NasSyncPage.title),
+                trailing: value(
+                  !settings.nasEnabled
+                      ? '未启用'
+                      : nasSync.syncing
+                      ? '同步中'
+                      : nasSync.lastError.isNotEmpty
+                      ? '连接异常'
+                      : nasSync.route.label,
+                ),
+                widget: const NasSyncPage(),
               ),
               ListItem.open(
                 leading: const GlyphIcon(AppGlyphs.dataUsage),

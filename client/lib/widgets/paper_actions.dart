@@ -150,6 +150,16 @@ List<PopupMenuItem> paperMenuItems(
               glyph: PaperGlyphs.highlighter,
               onPressed: () => unawaited(syncPdfAnnotations(ref, one)),
             ),
+          if (one.hasFile &&
+              !one.demo &&
+              !one.file.startsWith('asset:') &&
+              ref.read(settingsProvider).nasEnabled &&
+              ref.read(settingsProvider).hasNasEndpoint)
+            PopupMenuItem(
+              label: '强制从 NAS 重新拉取原文',
+              glyph: AppGlyphs.sync,
+              onPressed: () => unawaited(forceRefreshPaperFromNas(ref, one)),
+            ),
           if (readsFolders)
             PopupMenuItem(
               label: '复制文件路径给 Agent',
@@ -274,6 +284,19 @@ Future<bool> launchInLumina(
   final store = ref.read(storeProvider);
   final settings = ref.read(settingsProvider);
   final notifier = ref.read(libraryProvider.notifier);
+  final cacheMgr = ref.read(pdfCacheManagerProvider);
+  if (!paper.file.startsWith('asset:') &&
+      !cacheMgr.isLocallyCurrent(paper) &&
+      settings.nasEnabled &&
+      settings.hasNasEndpoint) {
+    showMessage('正在从 NAS 按需缓存原文到本地…');
+    try {
+      await cacheMgr.ensureLocalFile(paper);
+    } on Object catch (error) {
+      showMessage('从 NAS 拉取原文失败：$error', level: BannerLevel.error);
+      return false;
+    }
+  }
   final nativeMarks = ref.read(highlightsProvider(paper.id));
   final opened = await LuminaBridge.openPaper(
     paper: paper,
@@ -294,6 +317,12 @@ Future<bool> launchInLumina(
         newBytes: newBytes,
         replaceExistingEmbedded: true,
       );
+      ref.read(pdfCacheManagerProvider).recordLocalPdf(
+        paperId: paper.id,
+        sha256Hex: newDigest,
+        bytes: newBytes,
+      );
+      unawaited(ref.read(nasSyncProvider.notifier).queuePdfUpload(paper.id));
       if (changed > 0) {
         showMessage(
           '已同步 Lumina PDF 的 ${luminaHighlights.length} 条批注',
@@ -339,8 +368,36 @@ Future<void> syncPdfAnnotations(WidgetRef ref, Paper paper) async {
   }
 }
 
+Future<void> forceRefreshPaperFromNas(WidgetRef ref, Paper paper) async {
+  showMessage('正在从 NAS 强制重拉最新 PDF…');
+  try {
+    final ok = await ref.read(nasSyncProvider.notifier).forcePullPaperPdf(paper);
+    if (ok) {
+      showMessage('已从 NAS 强制拉取并更新本地缓存', level: BannerLevel.success);
+    } else {
+      showMessage('尚未启用或连接 NAS 同步服务', level: BannerLevel.warning);
+    }
+  } on Object catch (error) {
+    showMessage('强制拉取失败：$error', level: BannerLevel.error);
+  }
+}
+
 Future<void> sharePaperPdf(WidgetRef ref, Paper paper) async {
   final store = ref.read(storeProvider);
+  final settings = ref.read(settingsProvider);
+  final cacheMgr = ref.read(pdfCacheManagerProvider);
+  if (!paper.file.startsWith('asset:') &&
+      !cacheMgr.isLocallyCurrent(paper) &&
+      settings.nasEnabled &&
+      settings.hasNasEndpoint) {
+    showMessage('正在从 NAS 拉取 PDF 原文…');
+    try {
+      await cacheMgr.ensureLocalFile(paper);
+    } on Object catch (error) {
+      showMessage('拉取 PDF 失败：$error', level: BannerLevel.error);
+      return;
+    }
+  }
   final path = await LuminaBridge.ensureLocalPdfPath(paper, store);
   if (path == null) {
     showMessage('找不到这份 PDF 原文', level: BannerLevel.warning);

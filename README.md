@@ -17,6 +17,9 @@
   - 导入论文与待审稿件 PDF 后自动通过内置 PDFium 提取逐页纯文本（`index/text/<id>.txt`，每页以 `=== 第 N 页 ===` 标记），并在文库根目录实时生成 **`AGENTS.md`** 与 **`index/manifest.json`**；针对百篇级大文库支持按合集与每批 5/10/20 篇**一键导出无冲突分批任务单（`index/batches/`）**供多 Agent 并行抽取。
   - 外部 Agent 把知识抽取、审阅报告或笔记 JSON 放入 `index/inbox/`（或调用本地 MCP 服务 `http://127.0.0.1:7423/mcp` 的 9 个工具），PaperBase 会实时热加载并对**知识条目、论断、审阅证据及笔记依据全部执行 PDF 当页逐字防幻觉核验**，无法在原文定位的伪造引文自动剔除。
   - Android 手机端除 `.paperbase` 备份包外，还支持绑定自定义跨设备同步目录（如 Syncthing、FolderSync、Obsidian 共享目录）。
+- **自建 NAS SQLite 数据库与跨设备按需流式同步（`server/`）**：
+  - 零外部第三方依赖的纯标准库服务端（SQLite WAL + FTS5 全文检索），为每一篇文献建立结构化题录、逐页全文索引、知识点、批注、**持久化问答记录（`qa_records`）**与**单调递增变更历史（`paper_history`）**；支持通过公网 VPS 反向隧道 + HTTPS 零缓冲转发至手机、平板与异地电脑，内网自动优先千兆直连。
+  - **全链路按需流式传输与默认无上限本地缓存**：初始题录与知识采用渐进 NDJSON 流式引导 + 游标增量同步（`?since=<seq>`）+ SSE 实时推送；阅读 PDF 采用 `256 KB` `HTTP 206 Partial Content` 分片流式随机读取（翻到哪页先流哪页，不阻塞等待全量下载），并在后台自动校验 `SHA-256` 转存为本地持久化缓存；默认缓存容量**无上限**，一直保留在本机离线秒开，仅在 NAS 端原文发生修改或手动触发强制刷新时才更新。
 
 详见 [功能清单](docs/features.md) 与 [外部 Agent 文件协议与 MCP 接口](docs/backend.md)。
 
@@ -36,7 +39,8 @@
 
 | 位置 | 内容 |
 |---|---|
-| `client/` | Flutter 客户端与本地文件／MCP／Lumina PDF 桥接层（桌面端与手机端共用一套代码） |
+| `client/` | Flutter 客户端与本地文件／MCP／NAS 流式缓存／Lumina PDF 桥接层（桌面端与手机端共用一套代码） |
+| `server/` | 自建 NAS 端 SQLite WAL + FTS5 数据库与 HTTP Range 按需流式同步服务（详见 [server/README.md](server/README.md)） |
 | `client/packages/prism_ui/` | FlClash 的组件库，按需要做过定制，改动记在它的 `CHANGELOG.md` 里 |
 | `docs/` | 功能清单、外部 Agent 文件协议与 MCP 接口说明 |
 | `tools/app_icon/` | 生成各平台应用图标 |

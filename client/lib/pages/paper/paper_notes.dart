@@ -12,10 +12,16 @@ import '../../widgets/blocks.dart';
 import '../../widgets/empty.dart';
 import '../../widgets/open.dart';
 import '../../widgets/paper_actions.dart';
+import '../../widgets/passages.dart';
+import '../reader/reader_chat.dart';
 import '../tools/agent_page.dart' show PendingNoteCard;
 
-/// Notes and highlights as Markdown, for a note app or a manuscript.
-String notesMarkdown(Paper paper, List<Highlight> highlights) => [
+/// Notes, highlights, and archived Q&A records as Markdown.
+String notesMarkdown(
+  Paper paper,
+  List<Highlight> highlights, [
+  List<PaperQaRecord> qaRecords = const [],
+]) => [
   '# ${paper.title}',
   '',
   '${paper.authors.join('、')}${paper.sourceLine.isEmpty ? '' : '，${paper.sourceLine}'}',
@@ -29,6 +35,18 @@ String notesMarkdown(Paper paper, List<Highlight> highlights) => [
       if (entry.note.isNotEmpty) ...['', entry.note],
     ],
   ],
+  if (qaRecords.isNotEmpty) ...[
+    '',
+    '## 问答记录',
+    for (final qa in qaRecords) ...[
+      '',
+      '### Q: ${qa.question}',
+      '',
+      qa.answer,
+      for (final (idx, p) in qa.passages.indexed)
+        '- [${idx + 1}] 第 ${p.page} 页：「${p.quote}」',
+    ],
+  ],
   '',
 ].join('\n');
 
@@ -40,6 +58,11 @@ class PaperNotes extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final highlights = ref.watch(highlightsProvider(paper.id));
+    final qaRecords = ref.watch(paperQaProvider(paper.id));
+    final history = ref.watch(historyForPaperProvider(paper.id));
+    final nasReady = ref.watch(
+      settingsProvider.select((s) => s.nasEnabled && s.hasNasEndpoint),
+    );
     final pending = ref.watch(
       pendingNotesProvider.select(
         (notes) => [
@@ -71,13 +94,16 @@ class PaperNotes extends ConsumerWidget {
           key: const ValueKey('note'),
           title: '笔记',
           trailing: SpringFade(
-            visible: paper.note.isNotEmpty || highlights.isNotEmpty,
+            visible:
+                paper.note.isNotEmpty ||
+                highlights.isNotEmpty ||
+                qaRecords.isNotEmpty,
             child: TextAction(
               '复制 Markdown',
               onPressed: () => unawaited(
                 copyText(
-                  notesMarkdown(paper, highlights),
-                  message: '笔记和批注已复制为 Markdown',
+                  notesMarkdown(paper, highlights, qaRecords),
+                  message: '笔记、批注与问答已复制为 Markdown',
                 ),
               ),
             ),
@@ -107,7 +133,84 @@ class PaperNotes extends ConsumerWidget {
                   ),
           ),
         ),
+        Stretch(
+          key: const ValueKey('qa-records'),
+          title: qaRecords.isEmpty ? '问答记录' : '问答记录 ${qaRecords.length} 条',
+          trailing: TextAction(
+            '提问',
+            onPressed: () => _openQaSheet(context, paper),
+          ),
+          child: SpringSwap(
+            child: qaRecords.isEmpty
+                ? const EmptyNote(
+                    key: ValueKey('qa-none'),
+                    glyph: PaperGlyphs.chat,
+                    text: '向本文提过的问题与原文依据会持久归档并多端同步',
+                  )
+                : MotionColumn(
+                    key: const ValueKey('qa-some'),
+                    gap: 8,
+                    children: [
+                      for (final qa in qaRecords.reversed)
+                        _QaRecordTile(key: ValueKey(qa.id), record: qa),
+                    ],
+                  ),
+          ),
+        ),
+        if (history.isNotEmpty || nasReady)
+          Stretch(
+            key: const ValueKey('paper-history'),
+            title: history.isEmpty ? '变更历史' : '变更历史 ${history.length} 条',
+            trailing: nasReady
+                ? TextAction(
+                    '同步历史',
+                    onPressed: () => unawaited(
+                      ref
+                          .read(nasSyncProvider.notifier)
+                          .refreshPaperHistory(paper.id),
+                    ),
+                  )
+                : null,
+            child: SpringSwap(
+              child: history.isEmpty
+                  ? const EmptyNote(
+                      key: ValueKey('hist-none'),
+                      glyph: AppGlyphs.clock,
+                      text: '点“同步历史”拉取该文献在 NAS 上的完整流转记录',
+                    )
+                  : Block(
+                      key: const ValueKey('hist-some'),
+                      radius: 18,
+                      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        spacing: 10,
+                        children: [
+                          for (final item in history.take(12))
+                            _HistoryRow(entry: item),
+                        ],
+                      ),
+                    ),
+            ),
+          ),
       ],
+    );
+  }
+
+  static void _openQaSheet(BuildContext context, Paper paper) {
+    unawaited(
+      showSheet<void>(
+        context: context,
+        builder: (_) => Scaffold(
+          title: '问答 · ${paper.shortName}',
+          body: Builder(
+            builder: (inner) => Padding(
+              padding: EdgeInsets.only(top: inner.contentTopPadding),
+              child: ReaderChat(paper: paper),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -273,6 +376,142 @@ class HighlightTile extends ConsumerWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _QaRecordTile extends ConsumerWidget {
+  const _QaRecordTile({super.key, required this.record});
+
+  final PaperQaRecord record;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colorScheme = context.colorScheme;
+    List<PopupMenuItem> menu() => [
+      PopupMenuItem(
+        label: '复制问答',
+        glyph: AppGlyphs.copy,
+        onPressed: () => unawaited(
+          copyText('Q: ${record.question}\n\nA: ${record.answer}'),
+        ),
+      ),
+      PopupMenuItem(
+        label: '删除',
+        glyph: AppGlyphs.delete,
+        danger: true,
+        onPressed: () => ref
+            .read(chatProvider(record.paperId).notifier)
+            .removeTurn(record.id),
+      ),
+    ];
+
+    return ContextMenuRegion(
+      menuBuilder: (_) => menu(),
+      child: Block(
+        radius: 18,
+        padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 8,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Text(
+                    record.question,
+                    style: AppTextStyle.subheadline.of(
+                      context,
+                      emphasized: true,
+                    ),
+                  ),
+                ),
+                PopupAnchor(
+                  popupBuilder: (_) => PopupMenu(items: menu()),
+                  targetBuilder: (open) => IconButton(
+                    tooltip: '更多',
+                    onPressed: open,
+                    iconSize: 18,
+                    icon: const GlyphIcon(AppGlyphs.more, size: 18),
+                  ),
+                ),
+              ],
+            ),
+            SelectableText(
+              record.answer,
+              style: AppTextStyle.footnote.of(context).copyWith(height: 1.45),
+            ),
+            for (final (idx, passage) in record.passages.indexed)
+              PassageTile(
+                passage: passage,
+                note: '依据 ${idx + 1}',
+                namesPaper: false,
+                level: SurfaceLevel.page,
+              ),
+            Text(
+              [
+                if (record.actor.isNotEmpty) record.actor,
+                relativeTime(record.createdAt),
+              ].join(' · '),
+              style: AppTextStyle.caption1
+                  .of(context)
+                  .toTabular
+                  .copyWith(color: colorScheme.onSurfaceVariant),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _HistoryRow extends StatelessWidget {
+  const _HistoryRow({required this.entry});
+
+  final PaperHistoryEntry entry;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = context.colorScheme;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 10,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 2),
+          child: GlyphIcon(
+            switch (entry.entityType) {
+              'qa' => PaperGlyphs.chat,
+              'highlight' => PaperGlyphs.highlighter,
+              'knowledge' => AppGlyphs.sparkle,
+              _ => AppGlyphs.clock,
+            },
+            size: 15,
+            color: colorScheme.onSurfaceVariant,
+          ),
+        ),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 2,
+            children: [
+              Text(entry.summary, style: AppTextStyle.footnote.of(context)),
+              Text(
+                [
+                  if (entry.actor.isNotEmpty) entry.actor,
+                  relativeTime(entry.createdAt),
+                  if (entry.seq > 0) '#${entry.seq}',
+                ].join(' · '),
+                style: AppTextStyle.caption1
+                    .of(context)
+                    .toTabular
+                    .copyWith(color: colorScheme.onSurfaceVariant),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

@@ -2,6 +2,7 @@ export 'backup.dart';
 export 'base.dart';
 export 'chat.dart';
 export 'library.dart';
+export 'nas_sync.dart';
 export 'nav.dart';
 export 'upkeep.dart';
 export 'watch.dart';

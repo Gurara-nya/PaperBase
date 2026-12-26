@@ -70,6 +70,8 @@ jobs:
 
       - name: Install dependencies & test
         run: |
+          $env:PYTHONPATH = (Resolve-Path '..\server').Path
+          python -m unittest discover -v -s ..\server\tests -p "test_*.py"
           flutter pub get
           flutter analyze
           flutter test

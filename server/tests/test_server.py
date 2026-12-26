@@ -1,0 +1,310 @@
+"""Comprehensive unit tests for PaperBase NAS SQLite DB & Streaming HTTP API."""
+
+from __future__ import annotations
+
+import hashlib
+import http.client
+import json
+import pathlib
+import tempfile
+import threading
+import unittest
+
+from paperbase_server.api import PaperBaseHTTPServer
+from paperbase_server.db import PaperBaseDB
+
+
+class PaperBaseServerTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        root = pathlib.Path(self.tmp.name)
+        self.db_path = root / "private-db" / "paperbase.sqlite3"
+        self.lib_root = root / "library"
+        (self.lib_root / "papers").mkdir(parents=True)
+        (self.lib_root / "index" / "text").mkdir(parents=True)
+        (self.lib_root / "index" / "inbox").mkdir(parents=True)
+
+        # Create a 300 KB synthetic PDF to test 64 KB chunked HTTP Range streaming
+        self.pdf_bytes = b"%PDF-1.7\n" + bytes((i * 31) % 251 for i in range(300 * 1024)) + b"\n%%EOF\n"
+        self.pdf_sha = hashlib.sha256(self.pdf_bytes).hexdigest()
+        (self.lib_root / "papers" / "p-cfd-01.pdf").write_bytes(self.pdf_bytes)
+
+        (self.lib_root / "index" / "text" / "p-cfd-01.txt").write_text(
+            "=== 第 1 页 ===\n微通道散热器在高热流密度电子冷却中具有极低热阻。\n\n"
+            "=== 第 2 页 ===\n在雷诺数 Re = 450 时，树状分叉流道压降降低了 38.4%。\n",
+            encoding="utf-8",
+        )
+
+        (self.lib_root / "library.json").write_text(
+            json.dumps(
+                {
+                    "collections": [{"id": "c1", "name": "微流道散热", "color": 1, "note": ""}],
+                    "papers": [
+                        {
+                            "id": "p-cfd-01",
+                            "title": "Tree-shaped microchannel heat sink optimization",
+                            "authors": ["Zhang, L.", "Wang, Q."],
+                            "year": 2025,
+                            "venue": "IJHMT",
+                            "file": "papers/p-cfd-01.pdf",
+                            "pages": 2,
+                            "addedAt": "2026-01-10T10:00:00+08:00",
+                        }
+                    ],
+                    "highlights": [
+                        {
+                            "id": "hl-1",
+                            "paperId": "p-cfd-01",
+                            "page": 2,
+                            "quote": "树状分叉流道压降降低了 38.4%",
+                            "color": 0,
+                            "note": "关键压降数据",
+                            "createdAt": "2026-01-10T10:05:00+08:00",
+                        }
+                    ],
+                    "reviews": [],
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+
+        (self.lib_root / "index" / "knowledge.json").write_text(
+            json.dumps(
+                {
+                    "items": [
+                        {
+                            "id": "p-cfd-01#1",
+                            "paperId": "p-cfd-01",
+                            "kind": "result",
+                            "text": "雷诺数 450 下树状分叉流道压降降低 38.4%。",
+                            "quote": "在雷诺数 Re = 450 时，树状分叉流道压降降低了 38.4%。",
+                            "page": 2,
+                            "section": "3.2 Pressure drop",
+                            "concepts": ["microchannel"],
+                        }
+                    ],
+                    "concepts": [
+                        {
+                            "id": "microchannel",
+                            "name": "微通道散热",
+                            "english": "Microchannel cooling",
+                            "definition": "微尺度流道液冷换热结构",
+                            "aliases": ["微流道"],
+                        }
+                    ],
+                    "links": [],
+                    "claims": [],
+                    "ties": [],
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+
+        self.token = "pbs_test_secret_token_1234567890"
+        self.db = PaperBaseDB(self.db_path, self.lib_root)
+        self.db.bootstrap_from_library()
+
+        self.server = PaperBaseHTTPServer(("127.0.0.1", 0), db=self.db, auth_token=self.token, watch_inbox_sec=0)
+        self.port = self.server.server_address[1]
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    def tearDown(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=3)
+        self.db.close_thread_conn()
+        self.tmp.cleanup()
+
+    def _req(
+        self,
+        method: str,
+        path: str,
+        *,
+        body: bytes | None = None,
+        headers: dict[str, str] | None = None,
+        authed: bool = True,
+    ) -> tuple[http.client.HTTPResponse, bytes]:
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        hdrs = dict(headers or {})
+        if authed:
+            hdrs.setdefault("Authorization", f"Bearer {self.token}")
+        conn.request(method, path, body=body, headers=hdrs)
+        resp = conn.getresponse()
+        data = resp.read()
+        conn.close()
+        return resp, data
+
+    def test_ping_and_auth_guard(self) -> None:
+        resp, data = self._req("GET", "/api/v1/ping", authed=False)
+        self.assertEqual(resp.status, 200)
+        self.assertEqual(resp.getheader("X-PaperBase-Protocol"), "1")
+        self.assertTrue(json.loads(data)["ok"])
+
+        resp_unauth, _ = self._req("GET", "/api/v1/overview", authed=False)
+        self.assertEqual(resp_unauth.status, 401)
+
+        resp_ok, ov_raw = self._req("GET", "/api/v1/overview")
+        self.assertEqual(resp_ok.status, 200)
+        stats = json.loads(ov_raw)["stats"]
+        self.assertEqual(stats["papers"], 1)
+        self.assertEqual(stats["pdfs"], 1)
+        self.assertEqual(stats["pages_indexed"], 2)
+        self.assertEqual(stats["knowledge_items"], 1)
+
+    def test_ndjson_progressive_bootstrap(self) -> None:
+        resp, raw = self._req("GET", "/api/v1/stream/bootstrap")
+        self.assertEqual(resp.status, 200)
+        self.assertIn("application/x-ndjson", resp.getheader("Content-Type", ""))
+        lines = [json.loads(line) for line in raw.decode("utf-8").splitlines() if line.strip()]
+        types = [row["type"] for row in lines]
+        self.assertEqual(types[0], "header")
+        self.assertEqual(types[-1], "done")
+        self.assertIn("paper", types)
+        self.assertIn("highlight", types)
+        self.assertIn("item", types)
+        paper_row = next(r["data"] for r in lines if r["type"] == "paper")
+        self.assertEqual(paper_row["digest"], self.pdf_sha)
+        self.assertEqual(paper_row["bytes"], len(self.pdf_bytes))
+
+    def test_pdf_http_range_206_etag_304_and_force_refresh(self) -> None:
+        # 1. Partial byte range request (simulating pdfrx reading middle 80 KB block)
+        resp_206, slice_bytes = self._req(
+            "GET",
+            "/api/v1/papers/p-cfd-01/pdf",
+            headers={"Range": "bytes=100000-181919"},
+        )
+        self.assertEqual(resp_206.status, 206)
+        self.assertEqual(len(slice_bytes), 81920)
+        self.assertEqual(slice_bytes, self.pdf_bytes[100000:181920])
+        self.assertEqual(resp_206.getheader("ETag"), f'"{self.pdf_sha}"')
+        self.assertEqual(
+            resp_206.getheader("Content-Range"),
+            f"bytes 100000-181919/{len(self.pdf_bytes)}",
+        )
+
+        # 2. Conditional request when unchanged -> 304 Not Modified (0 bytes transferred!)
+        resp_304, empty = self._req(
+            "GET",
+            "/api/v1/papers/p-cfd-01/pdf",
+            headers={"If-None-Match": f'"{self.pdf_sha}"'},
+        )
+        self.assertEqual(resp_304.status, 304)
+        self.assertEqual(len(empty), 0)
+
+        # 3. Manual force refresh (?force=1) bypasses If-None-Match and streams full PDF
+        resp_force, full = self._req(
+            "GET",
+            "/api/v1/papers/p-cfd-01/pdf?force=1",
+            headers={"If-None-Match": f'"{self.pdf_sha}"'},
+        )
+        self.assertEqual(resp_force.status, 200)
+        self.assertEqual(full, self.pdf_bytes)
+
+    def test_on_demand_page_qa_history_and_delta_sync(self) -> None:
+        _, ov_raw = self._req("GET", "/api/v1/overview")
+        seq0 = json.loads(ov_raw)["stats"]["latest_seq"]
+
+        # On-demand page 2 text without fetching PDF
+        resp_pg, pg_raw = self._req("GET", "/api/v1/papers/p-cfd-01/pages/2")
+        self.assertEqual(resp_pg.status, 200)
+        self.assertIn("38.4%", json.loads(pg_raw)["text"])
+
+        # Ask & persist a Q&A record on NAS
+        resp_qa, qa_raw = self._req(
+            "POST",
+            "/api/v1/papers/p-cfd-01/qa",
+            body=json.dumps({"question": "压降降低了多少"}, ensure_ascii=False).encode("utf-8"),
+            headers={"Content-Type": "application/json", "X-PaperBase-Device": "MacBook-Pro"},
+        )
+        self.assertEqual(resp_qa.status, 200)
+        qa_rec = json.loads(qa_raw)["record"]
+        self.assertIn("38.4%", qa_rec["answer"])
+        self.assertEqual(qa_rec["actor"], "MacBook-Pro")
+
+        # Push a highlight from Android phone
+        resp_push, push_raw = self._req(
+            "POST",
+            "/api/v1/sync/push",
+            body=json.dumps(
+                {
+                    "highlights": [
+                        {
+                            "id": "hl-phone-2",
+                            "paperId": "p-cfd-01",
+                            "page": 1,
+                            "quote": "极低热阻",
+                            "color": 2,
+                            "note": "手机端批注",
+                        }
+                    ]
+                },
+                ensure_ascii=False,
+            ).encode("utf-8"),
+            headers={"Content-Type": "application/json", "X-PaperBase-Device": "Android"},
+        )
+        self.assertEqual(resp_push.status, 200)
+        new_seq = json.loads(push_raw)["seq"]
+        self.assertGreater(new_seq, seq0)
+
+        # Delta sync since seq0 returns both the Q&A record, the new highlight, and chronological history
+        resp_chg, chg_raw = self._req("GET", f"/api/v1/changes?since={seq0}")
+        self.assertEqual(resp_chg.status, 200)
+        delta = json.loads(chg_raw)
+        self.assertEqual(delta["cursor"], new_seq)
+        self.assertEqual(len(delta["qa_records"]), 1)
+        self.assertEqual(delta["qa_records"][0]["id"], qa_rec["id"])
+        self.assertEqual(len(delta["highlights"]), 1)
+        self.assertEqual(delta["highlights"][0]["id"], "hl-phone-2")
+        self.assertGreaterEqual(len(delta["history"]), 2)
+
+        # Paper dossier aggregates paper + knowledge + highlights + Q&A + history
+        resp_dos, dos_raw = self._req("GET", "/api/v1/papers/p-cfd-01/dossier")
+        self.assertEqual(resp_dos.status, 200)
+        dossier = json.loads(dos_raw)
+        self.assertEqual(len(dossier["knowledge_items"]), 1)
+        self.assertEqual(len(dossier["highlights"]), 2)
+        self.assertEqual(len(dossier["qa_records"]), 1)
+        self.assertGreaterEqual(len(dossier["history"]), 3)
+
+    def test_streaming_pdf_upload_updates_digest_and_notifies_delta(self) -> None:
+        _, ov_raw = self._req("GET", "/api/v1/overview")
+        seq0 = json.loads(ov_raw)["stats"]["latest_seq"]
+
+        updated_pdf = self.pdf_bytes + b"\n%LuminaData-Annotation-Update\n"
+        updated_sha = hashlib.sha256(updated_pdf).hexdigest()
+
+        resp_put, put_raw = self._req(
+            "PUT",
+            "/api/v1/papers/p-cfd-01/pdf",
+            body=updated_pdf,
+            headers={
+                "Content-Type": "application/pdf",
+                "Content-Length": str(len(updated_pdf)),
+                "X-Expected-Sha256": updated_sha,
+                "X-PaperBase-Device": "Windows-PC",
+            },
+        )
+        self.assertEqual(resp_put.status, 200)
+        put_res = json.loads(put_raw)
+        self.assertEqual(put_res["digest"], updated_sha)
+
+        # Old cached ETag must no longer return 304!
+        resp_check, fetched = self._req(
+            "GET",
+            "/api/v1/papers/p-cfd-01/pdf",
+            headers={"If-None-Match": f'"{self.pdf_sha}"'},
+        )
+        self.assertEqual(resp_check.status, 200)
+        self.assertEqual(fetched, updated_pdf)
+
+        # Delta sync informs other devices that p-cfd-01 has a new digest
+        _, chg_raw = self._req("GET", f"/api/v1/changes?since={seq0}")
+        delta = json.loads(chg_raw)
+        self.assertEqual(delta["papers"][0]["digest"], updated_sha)
+
+
+if __name__ == "__main__":
+    unittest.main()

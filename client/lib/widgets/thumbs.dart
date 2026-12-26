@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -28,7 +29,19 @@ class ThumbCache {
   final _queue = Queue<Paper>();
   int _running = 0;
 
-  static String _keyOf(Paper paper) => '${paper.id}|${paper.file}';
+  static String _keyOf(Paper paper) =>
+      '${paper.id}|${paper.file}|${paper.digest}';
+
+  bool _hasLocalFileNow(Paper paper) {
+    if (!paper.hasFile) {
+      return false;
+    }
+    if (paper.file.startsWith('asset:')) {
+      return true;
+    }
+    final path = pdfPathOf(paper, _store);
+    return path != null && File(path).existsSync();
+  }
 
   /// Already rendered, so it can show without a fade.
   ui.Image? peek(Paper paper) => _done[_keyOf(paper)];
@@ -38,6 +51,11 @@ class ThumbCache {
     if (_done.remove(key) case final image?) {
       _done[key] = image;
       return SynchronousFuture(image);
+    }
+    // Never trigger remote downloads just to paint grid thumbnails; render as
+    // soon as the PDF is cached locally on disk!
+    if (!_hasLocalFileNow(paper)) {
+      return SynchronousFuture(null);
     }
     if (_failed[key]?.isAfter(DateTime.now()) ?? false) {
       return SynchronousFuture(null);
