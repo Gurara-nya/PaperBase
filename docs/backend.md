@@ -30,33 +30,63 @@ PaperBase/
    - PaperBase 运行中通过目录监听自动消费 `index/inbox/*.json`，对每条 `quote` 在 PDF 对应页做 `locateQuote` 逐字校验，合并进 `index/knowledge.json`、将论文标为 `ready` 或把审阅报告送入“审阅”页，最后将投递文件移入 `index/inbox/done/`。
    - 也可以在 PaperBase 关闭时直接按行编辑 `index/knowledge.json`，下次启动（或点“解析与索引 → 重新读取索引”）会自动同步状态。
 
-### 方式二：连接本地 Streamable HTTP MCP（默认 `http://127.0.0.1:7423/mcp`）
+### 方式二：直连 24/7 NAS SQLite 数据库 MCP（推荐：Codex / Claude 随时可用，无需打开桌面端）
 
-在“工具 → Agent 接入”中创建 `pb_` 密钥并复制客户端配置：
+PaperBase NAS 服务端（默认端口 `7424`，同时支持局域网直连与 VPS HTTPS 转发）原生内置 **`POST /mcp`**（JSON-RPC 2.0，兼容 MCP `2025-03-26` 与 `2024-11-05`），直连 2TB NAS 上的 SQLite WAL + FTS5 全文数据库。
+
+仓库内附带零第三方依赖的 Stdio 桥接脚本 `server/paperbase_mcp_stdio.py`，会自动从本机 `PaperBase/library/settings.json` 读取连接地址与同步令牌，优先走局域网直连（900ms 探测），在外网时自动无缝切换至 HTTPS 转发地址。
+
+**OpenAI Codex（`~/.codex/config.toml`）配置示例：**
+
+```toml
+[mcp_servers.paperbase]
+command = 'python'
+args = ['G:\Tools\PaperBase\server\paperbase_mcp_stdio.py']
+startup_timeout_sec = 30
+```
+
+**支持 Streamable HTTP 的 MCP 客户端直连配置：**
 
 ```json
 {
   "mcpServers": {
     "paperbase": {
       "type": "http",
-      "url": "http://127.0.0.1:7423/mcp",
-      "headers": { "Authorization": "Bearer <你的密钥>" }
+      "url": "http://<NAS地址>:7424/mcp",
+      "headers": { "Authorization": "Bearer <你的NAS同步令牌>" }
     }
   }
 }
 ```
 
-| 工具 | 权限 | 说明 |
-|---|---|---|
-| `list_papers` | `search` | 列出论文题录及本地 `library_root`、`agents_guide`、`pdf_path`、`text_path`，支持按 `state`（如 `waiting`）、合集、标签、年份筛选 |
-| `get_paper` | `read` | 读取单篇题录、本地 `pdf_path` / `text_path`、摘要、互引与已有知识条目 |
-| `open_passage` | `read` | 读取 PDF 第 `page` 页原文（传入 `quote` 时定位并截取上下文） |
-| `search_evidence` | `search` | 混合／概念／关键词检索证据段落与相关跨论文论断 |
-| `find_similar` | `search` | 按 `paper_id` 或一段文字查找相近论文 |
-| `get_claim` | `claims` | 查询跨论文论断及支持、限定、反驳它的全部原文证据 |
-| `save_paper_knowledge` | `write` | 回写单篇的一句话概括、题录补全、知识条目、概念与论断，逐句校验后标为 `ready` |
-| `add_note` | `write` | 提交笔记建议，用户在应用内确认追加或替换后写入 |
-| `submit_review` | `write` | 将外部审阅的逐条意见与库内证据直接送达“审阅”页 |
+| 工具 | 说明 |
+|---|---|
+| `audit_library_gaps` | 盘点库内尚未分析（`unanalyzed_with_pdf`）、已有简要分析但总结/笔记/知识点不够深入（`shallow_analysis_with_pdf`，可自定义 `min_summary_chars` / `min_note_chars` / `min_items` 阈值）以及缺少 PDF 原文（`missing_pdf_records`）的论文清单 |
+| `list_papers` | 按状态、合集、标签、年份或关键词列出论文题录、字数/知识点统计及 NAS / SMB PDF 路径 |
+| `get_paper` | 读取单篇完整档案（题录、现有 summary、阅读笔记、全部知识点、划线、问答与历史记录） |
+| `read_paper_pages` | 直接从 SQLite `paper_pages` 分段读取任意页码区间（`start_page..end_page`，单次最多 15 页）完整原文，供 AI 精读全文并复制逐字引句（兼容单页别名 `open_passage`） |
+| `search_evidence` | 跨全库检索知识点（`knowledge_fts`）与全部论文原文页（`paper_pages_fts`），返回物理页码、原文证据与关联论断 |
+| `find_similar` | 按 `paper_id` 或主题描述查找概念与互引关系最接近的库内论文 |
+| `get_claim` | 查询跨论文科学论断及支持（`supports`）、限定（`qualifies`）、反驳（`refutes`）它的各篇原句证据 |
+| `save_paper_knowledge` | 将深度总结（`summary`）、结构化 Markdown 导读笔记（`note`，支持 `replace` / `append` / `keep`）、题录补全（`metadata`）、知识点（`items`）、概念（`concepts`）与跨篇论断（`claims`）直接写回 NAS SQLite 数据库；服务端自动逐句防幻觉核验并通过 SSE 实时同步到 Windows / macOS / Android 全设备 |
+| `update_paper_note` | 单独补充或重写某篇论文的深度阅读笔记与一句话总结（兼容别名 `add_note`） |
+| `submit_review` | 将外部 Agent 审阅稿件得到的逐条意见与库内证据写入数据库并同步到所有设备的“审阅”页 |
+
+### 方式三：连接桌面端本地 Streamable HTTP MCP（默认 `http://127.0.0.1:7423/mcp`）
+
+在桌面端“工具 → Agent 接入”中创建 `pb_` 密钥并复制客户端配置（当桌面端已开启 NAS 云同步时，通过 `:7423/mcp` 或 `index/inbox/` 回写的知识也会自动同步上推至 NAS 数据库）：
+
+```json
+{
+  "mcpServers": {
+    "paperbase-desktop": {
+      "type": "http",
+      "url": "http://127.0.0.1:7423/mcp",
+      "headers": { "Authorization": "Bearer <你的pb_密钥>" }
+    }
+  }
+}
+```
 
 ## 3. 质量硬约束
 

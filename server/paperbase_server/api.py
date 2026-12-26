@@ -32,6 +32,7 @@ from typing import Any
 
 from . import __version__
 from .db import PaperBaseDB, split_extracted_pages
+from .mcp import PaperBaseMcpHandler
 
 _SAFE_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,120}$")
 _RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
@@ -82,6 +83,7 @@ class PaperBaseHTTPServer(ThreadingHTTPServer):
         watch_inbox_sec: float = 3.0,
     ) -> None:
         self.db = db
+        self.mcp = PaperBaseMcpHandler(db)
         self.auth_token = auth_token.strip()
         if not self.auth_token:
             raise ValueError("auth_token must not be empty")
@@ -270,8 +272,20 @@ class PaperBaseRequestHandler(BaseHTTPRequestHandler):
     def do_OPTIONS(self) -> None:
         self.send_response(HTTPStatus.NO_CONTENT)
         self._add_common_headers()
+        self.send_header("Allow", "GET, HEAD, POST, PUT, DELETE, OPTIONS")
         self.send_header("Content-Length", "0")
         self.end_headers()
+
+    def do_DELETE(self) -> None:
+        parsed = urllib.parse.urlsplit(self.path)
+        path = parsed.path.rstrip("/") or "/"
+        if path in ("/mcp", "/api/v1/mcp"):
+            self.send_response(HTTPStatus.NO_CONTENT)
+            self._add_common_headers()
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": f"未知接口: {path}"})
 
     def do_HEAD(self) -> None:
         self._dispatch_get_or_head()
@@ -294,6 +308,14 @@ class PaperBaseRequestHandler(BaseHTTPRequestHandler):
                     "protocol": 1,
                 },
             )
+            return
+
+        if path in ("/mcp", "/api/v1/mcp"):
+            self.send_response(HTTPStatus.METHOD_NOT_ALLOWED)
+            self._add_common_headers()
+            self.send_header("Allow", "POST, DELETE, OPTIONS")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
             return
 
         if not self._check_auth():
@@ -399,6 +421,28 @@ class PaperBaseRequestHandler(BaseHTTPRequestHandler):
         parsed = urllib.parse.urlsplit(self.path)
         path = parsed.path.rstrip("/") or "/"
         db = self.app_server.db
+
+        if path in ("/mcp", "/api/v1/mcp"):
+            raw = self._read_body_bytes(max_bytes=16 * 1024 * 1024)
+            if raw is None:
+                return
+            try:
+                rpc_msg = json.loads(raw.decode("utf-8"))
+            except Exception as exc:
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": f"JSON 解析错误: {exc}"}},
+                )
+                return
+            reply = self.app_server.mcp.handle_payload(rpc_msg, actor=self.device_actor())
+            if reply is None:
+                self.send_response(HTTPStatus.ACCEPTED)
+                self._add_common_headers()
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+            else:
+                self._send_json(HTTPStatus.OK, reply)
+            return
 
         if path == "/api/v1/sync/push":
             payload = self._read_json_body(max_bytes=32 * 1024 * 1024)

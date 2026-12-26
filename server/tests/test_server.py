@@ -305,6 +305,89 @@ class PaperBaseServerTests(unittest.TestCase):
         delta = json.loads(chg_raw)
         self.assertEqual(delta["papers"][0]["digest"], updated_sha)
 
+    def test_mcp_audit_read_pages_and_verbatim_save_knowledge(self) -> None:
+        def mcp_call(method: str, params: dict | None = None, req_id: int = 1) -> dict:
+            resp, raw = self._req(
+                "POST",
+                "/mcp",
+                body=json.dumps({"jsonrpc": "2.0", "id": req_id, "method": method, "params": params or {}}).encode(
+                    "utf-8"
+                ),
+                headers={"Content-Type": "application/json", "X-PaperBase-Device": "Codex"},
+            )
+            self.assertEqual(resp.status, 200)
+            return json.loads(raw)
+
+        # 1. initialize & tools/list
+        init_res = mcp_call("initialize", {"protocolVersion": "2025-03-26"})["result"]
+        self.assertEqual(init_res["serverInfo"]["name"], "paperbase-nas")
+        tools_res = mcp_call("tools/list")["result"]["tools"]
+        tool_names = {t["name"] for t in tools_res}
+        self.assertIn("audit_library_gaps", tool_names)
+        self.assertIn("read_paper_pages", tool_names)
+        self.assertIn("save_paper_knowledge", tool_names)
+
+        # 2. audit_library_gaps flags p-cfd-01 as shallow (only 1 item & 0 summary)
+        gaps = mcp_call(
+            "tools/call",
+            {"name": "audit_library_gaps", "arguments": {"min_items": 5, "min_summary_chars": 60}},
+        )["result"]["structuredContent"]
+        self.assertEqual(gaps["counts"]["shallow_analysis_with_pdf"], 1)
+        self.assertEqual(gaps["shallow_analysis_with_pdf"][0]["paper_id"], "p-cfd-01")
+
+        # 3. read_paper_pages reads pages 1..2 directly from SQLite
+        pages = mcp_call(
+            "tools/call",
+            {"name": "read_paper_pages", "arguments": {"paper_id": "p-cfd-01", "start_page": 1, "end_page": 2}},
+        )["result"]["structuredContent"]
+        self.assertEqual(pages["total_indexed_pages"], 2)
+        self.assertIn("38.4%", pages["pages"][1]["text"])
+
+        # 4. save_paper_knowledge verifies real quotes and rejects fabricated quotes!
+        save_res = mcp_call(
+            "tools/call",
+            {
+                "name": "save_paper_knowledge",
+                "arguments": {
+                    "paper_id": "p-cfd-01",
+                    "summary": "针对高热流密度电子冷却问题，设计了树状分叉微通道散热器，在 Re = 450 工况下实现了极低热阻并使流道压降显著降低 38.4%。",
+                    "note": "## 核心工作\n提出树状分叉微流道结构。\n\n## 定量结论\nRe=450 时压降降低 38.4%（第 2 页）。",
+                    "items": [
+                        {
+                            "kind": "problem",
+                            "text": "微通道散热器适用于高热流密度电子冷却并具备极低热阻。",
+                            "quote": "微通道散热器在高热流密度电子冷却中具有极低热阻。",
+                            "page": 1,
+                            "section": "1. Introduction",
+                        },
+                        {
+                            "kind": "result",
+                            "text": "Re = 450 下树状分叉流道压降降低 38.4%。",
+                            "quote": "在雷诺数 Re = 450 时，树状分叉流道压降降低了 38.4%。",
+                            "page": 2,
+                            "section": "3.2 Pressure drop",
+                        },
+                        {
+                            "kind": "result",
+                            "text": "伪造引句测试（应当被自动拦截剔除）",
+                            "quote": "这句话在原文里根本不存在，用来验证防幻觉机制。",
+                            "page": 2,
+                        },
+                    ],
+                },
+            },
+        )["result"]["structuredContent"]
+        self.assertEqual(save_res["status"], "saved")
+        self.assertEqual(save_res["verified_items"], 2)
+        self.assertEqual(len(save_res["rejected_items"]), 1)
+
+        # Verify dossier now reflects the enriched summary, deep note, and 2 verified items
+        _, dos_raw = self._req("GET", "/api/v1/papers/p-cfd-01/dossier")
+        dossier = json.loads(dos_raw)
+        self.assertIn("Re = 450", dossier["paper"]["summary"])
+        self.assertIn("## 核心工作", dossier["paper"]["note"])
+        self.assertEqual(len(dossier["knowledge_items"]), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

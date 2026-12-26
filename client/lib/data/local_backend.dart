@@ -50,6 +50,7 @@ class LocalBackend with KnowledgeAnswers implements PaperBackend {
     this.onExternalSync,
     this.embeddedHighlightReader,
     this.remoteAsk,
+    this.remoteSaveKnowledge,
     MetadataLookup? lookup,
     this.pdfReader,
   }) : _own = initialKnowledge,
@@ -68,6 +69,7 @@ class LocalBackend with KnowledgeAnswers implements PaperBackend {
     Future<List<Highlight>> Function(Paper paper, List<String> pages)?
     embeddedHighlightReader,
     Future<PaperQaRecord?> Function(Paper paper, String question)? remoteAsk,
+    Future<void> Function(Json raw)? remoteSaveKnowledge,
     MetadataLookup? lookup,
     PdfPagesReader? pdfReader,
   }) async {
@@ -108,6 +110,7 @@ class LocalBackend with KnowledgeAnswers implements PaperBackend {
       onExternalSync: onExternalSync,
       embeddedHighlightReader: embeddedHighlightReader,
       remoteAsk: remoteAsk,
+      remoteSaveKnowledge: remoteSaveKnowledge,
       lookup: lookup,
       pdfReader: pdfReader,
     );
@@ -123,6 +126,7 @@ class LocalBackend with KnowledgeAnswers implements PaperBackend {
   embeddedHighlightReader;
   final Future<PaperQaRecord?> Function(Paper paper, String question)?
   remoteAsk;
+  final Future<void> Function(Json raw)? remoteSaveKnowledge;
   final MetadataLookup lookup;
   final PdfPagesReader? pdfReader;
 
@@ -371,6 +375,13 @@ class LocalBackend with KnowledgeAnswers implements PaperBackend {
       markedReady: [if (target != null) paperId],
     );
     scheduleManifestRefresh();
+    if (remoteSaveKnowledge != null) {
+      unawaited(
+        remoteSaveKnowledge!(raw).catchError((Object _) {
+          // Local knowledge.json is already saved; NAS sync can retry later.
+        }),
+      );
+    }
     return (
       items: submission.knowledge.items.length,
       claims: submission.knowledge.claims.length,

@@ -17,6 +17,11 @@
    - `PUT /api/v1/papers/<id>/pdf`：流式分块上传并校验 `SHA-256`，原子替换后推进全局 `seq`。
    - `GET /api/v1/papers/<id>/pages/<num>`、`GET / POST /api/v1/papers/<id>/qa`、`GET /api/v1/papers/<id>/history`：无需下载整份 PDF 即可按需调阅单页文本、检索问答与历史记录。
 
+3. **24/7 原生 MCP 检索与深度补全回写（`POST /mcp` + `paperbase_mcp_stdio.py`）**
+   - 原生支持 MCP JSON-RPC 2.0（`2025-03-26` / `2024-11-05`），外部 Agent（如本机 GPT Codex、Claude Code）无需等待桌面端打开即可直连 SQLite + FTS5 数据库。
+   - 内置 11 个 MCP 工具：`audit_library_gaps`（自动盘点未分析或总结过浅的论文）、`list_papers`、`get_paper`、`read_paper_pages`（分段读取各页全文）/`open_passage`、`search_evidence`、`find_similar`、`get_claim`、`save_paper_knowledge`（支持同时更新详实 `summary`、结构化深度 `note`、题录补全与经原文逐字核验的 `items`/`claims`，并通过 SSE 秒级推送至所有设备）、`update_paper_note`/`add_note`、`submit_review`。
+   - `server/paperbase_mcp_stdio.py` 提供零依赖 Stdio 桥接，自动读取本地 `PaperBase/library/settings.json` 并在局域网直连与公网 HTTPS 转发间自动选路。
+
 ## 启动示例
 
 ```bash

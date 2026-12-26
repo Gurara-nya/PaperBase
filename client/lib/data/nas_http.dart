@@ -630,6 +630,22 @@ class NasHttpClient {
     return out;
   }
 
+  /// Calls an MCP tool on the 24/7 NAS `/mcp` endpoint (`tools/call`), used so
+  /// local `index/inbox/*.json` drops or desktop `:7423/mcp` calls automatically
+  /// mirror enriched knowledge back into the 2TB NAS SQLite database.
+  Future<Json> callMcpTool(String toolName, Json arguments) async {
+    final rpc = await postJson('/mcp', {
+      'jsonrpc': '2.0',
+      'id': DateTime.now().millisecondsSinceEpoch,
+      'method': 'tools/call',
+      'params': {'name': toolName, 'arguments': arguments},
+    });
+    if (rpc.object('result')?.object('structuredContent') case final sc?) {
+      return sc;
+    }
+    return rpc;
+  }
+
   void close() {
     _http.close(force: true);
   }

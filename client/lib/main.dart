@@ -100,6 +100,13 @@ Future<void> main(List<String> arguments) async {
       remoteAsk: (paper, question) => container
           .read(nasSyncProvider.notifier)
           .askRemoteAndSave(paper, question),
+      remoteSaveKnowledge: (raw) async {
+        final s = container.read(settingsProvider);
+        if (s.nasEnabled && s.hasNasEndpoint) {
+          await nasClient.callMcpTool('save_paper_knowledge', raw);
+          unawaited(container.read(nasSyncProvider.notifier).syncNow());
+        }
+      },
       onExternalSync: ({
         learned = const [],
         markedReady = const [],
