@@ -3,11 +3,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/backend.dart';
 import '../data/importer.dart' show newId;
+import '../data/knowledge_search.dart';
+import '../data/local_backend.dart';
 import '../data/nas_http.dart';
+import '../data/openai_service.dart';
 import '../model/model.dart';
+import 'ai_state.dart';
 import 'base.dart';
 import 'library.dart';
 import 'nas_sync.dart';
+import 'work.dart' show knowledgeRevisionProvider;
 
 /// A question put to a paper and what came back so far (persisted in
 /// `qa_records` once answered).
@@ -63,7 +68,8 @@ class ChatTurn {
   );
 }
 
-/// Persisted & multi-device synced Q&A session for one paper.
+/// Persisted, multi-device synced, and OpenAI/ChatGPT RAG-powered Q&A session
+/// for one paper.
 class ChatNotifier extends Notifier<List<ChatTurn>> {
   ChatNotifier(this.paperId);
 
@@ -88,9 +94,22 @@ class ChatNotifier extends Notifier<List<ChatTurn>> {
     if (paper == null || isBusy || cleanQ.isEmpty) {
       return;
     }
+
+    final apiKey = ref.read(aiApiKeyProvider).trim();
+    final settings = ref.read(settingsProvider);
+    final useAi = apiKey.isNotEmpty;
+    final endpoint = OpenAiEndpoint.forQa(settings, apiKey);
+    final baseActor = defaultDeviceActorName(settings);
+    final actor = useAi ? '$baseActor · ${endpoint.model}' : baseActor;
+
+    final priorTurns = [
+      for (final t in state)
+        if (t.done && t.error.isEmpty && t.answer.trim().isNotEmpty)
+          (question: t.question, answer: t.answer),
+    ];
+
     final turnId = newId('qa');
     final now = DateTime.now();
-    final actor = defaultDeviceActorName(ref.read(settingsProvider));
     final index = state.length;
     void put(ChatTurn Function(ChatTurn turn) edit) {
       if (ref.mounted && index < state.length) {
@@ -102,17 +121,51 @@ class ChatNotifier extends Notifier<List<ChatTurn>> {
       ...state,
       ChatTurn(id: turnId, question: cleanQ, actor: actor, createdAt: now),
     ];
+
     try {
-      await for (final part in ref.read(backendProvider).ask(paper, cleanQ)) {
+      if (useAi) {
+        final evidence = await _gatherPaperEvidence(paper, cleanQ);
+        final passages = [for (final e in evidence) e.passage];
+        final messages = PaperQaPrompt.buildPaperMessages(
+          paper: paper,
+          question: cleanQ,
+          evidence: evidence,
+          priorTurns: priorTurns,
+        );
+        final buffer = StringBuffer();
+        await for (final delta in ref.read(openAiServiceProvider).streamChat(
+          endpoint: endpoint,
+          messages: messages,
+        )) {
+          buffer.write(delta);
+          put(
+            (turn) => turn.copyWith(
+              answer: buffer.toString(),
+              passages: passages,
+            ),
+          );
+        }
         put(
           (turn) => turn.copyWith(
-            answer: part.text,
-            passages: part.passages,
-            done: part.done,
+            answer: buffer.toString().trim(),
+            passages: passages,
+            done: true,
           ),
         );
+      } else {
+        await for (final part
+            in ref.read(backendProvider).ask(paper, cleanQ)) {
+          put(
+            (turn) => turn.copyWith(
+              answer: part.text,
+              passages: part.passages,
+              done: part.done,
+            ),
+          );
+        }
+        put((turn) => turn.copyWith(done: true));
       }
-      put((turn) => turn.copyWith(done: true));
+
       if (ref.mounted && index < state.length && !paper.demo) {
         final finished = state[index];
         if (finished.error.isEmpty && finished.answer.trim().isNotEmpty) {
@@ -130,11 +183,93 @@ class ChatNotifier extends Notifier<List<ChatTurn>> {
           );
         }
       }
+    } on AiServiceException catch (error) {
+      put((turn) => turn.copyWith(done: true, error: error.toString()));
     } on BackendMissing catch (error) {
       put((turn) => turn.copyWith(done: true, error: error.message));
     } on Object catch (error) {
       put((turn) => turn.copyWith(done: true, error: '没有得到回答：$error'));
     }
+  }
+
+  /// Collects up to 8 numbered, verbatim-grounded evidence passages for [paper]
+  /// across extracted knowledge points, local page text, and on-demand NAS FTS5.
+  Future<List<({int index, Passage passage, String summary})>>
+  _gatherPaperEvidence(Paper paper, String question) async {
+    ref.read(knowledgeRevisionProvider);
+    final backend = ref.read(backendProvider);
+    final kb = backend.knowledge;
+    final seen = <(int, String)>{};
+    final collected = <({Passage passage, String summary})>[];
+
+    void addPassage(Passage p, [String summary = '']) {
+      final cleanQuote = p.quote.trim();
+      if (cleanQuote.isEmpty || collected.length >= 8) {
+        return;
+      }
+      final sig = (
+        p.page,
+        cleanQuote.length > 48 ? cleanQuote.substring(0, 48) : cleanQuote,
+      );
+      if (seen.add(sig)) {
+        collected.add((passage: p, summary: summary));
+      }
+    }
+
+    // 1. Top query-matched knowledge items for this paper
+    final matchedItems = await KnowledgeSearch.of(
+      kb,
+    ).answersOf(paper.id, question);
+    for (final item in matchedItems) {
+      addPassage(item.passage, item.text);
+    }
+
+    // 2. Local extracted PDF page text passages (if already available locally)
+    if (backend is LocalBackend && collected.length < 6) {
+      final localPassages = await backend.findLocalTextPassages(
+        paper,
+        question,
+        limit: 4,
+      );
+      for (final p in localPassages) {
+        addPassage(p);
+      }
+    }
+
+    // 3. On-demand NAS SQLite FTS5 search (for uncached remote papers!)
+    final settings = ref.read(settingsProvider);
+    if (collected.length < 6 &&
+        !paper.demo &&
+        settings.nasEnabled &&
+        settings.hasNasEndpoint) {
+      try {
+        final remoteHits = await ref
+            .read(nasHttpClientProvider)
+            .searchFtsPassages(question, paperId: paper.id, limit: 5);
+        for (final p in remoteHits) {
+          addPassage(p);
+        }
+      } on Object {
+        // Offline fallback continues with local items.
+      }
+    }
+
+    // 4. Broad overview fallback: include core knowledge items of this paper
+    if (collected.length < 4) {
+      for (final item in kb.items) {
+        if (item.passage.paperId == paper.id) {
+          addPassage(item.passage, item.text);
+        }
+        if (collected.length >= 6) {
+          break;
+        }
+      }
+    }
+
+    return [
+      for (final (idx, entry) in collected.indexed)
+        (index: idx + 1, passage: entry.passage, summary: entry.summary),
+    ];
   }
 
   void removeTurn(String id) {

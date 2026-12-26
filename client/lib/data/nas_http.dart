@@ -597,6 +597,39 @@ class NasHttpClient {
     }
   }
 
+  /// Queries NAS SQLite FTS5 (`knowledge_fts` + `paper_pages_fts`) on demand.
+  Future<List<Passage>> searchFtsPassages(
+    String query, {
+    String paperId = '',
+    int limit = 6,
+  }) async {
+    final res = await getJson(
+      '/api/v1/search',
+      query: {
+        'q': query,
+        if (paperId.isNotEmpty) 'paper_id': paperId,
+        'limit': '$limit',
+      },
+    );
+    final out = <Passage>[];
+    for (final k in res.list('knowledge_hits', KnowledgeItem.fromJson)) {
+      out.add(k.passage);
+    }
+    for (final pHit in res.list('page_hits', (m) => m)) {
+      final pid = pHit.str('paperId', paperId);
+      final pg = pHit.integer('page', 1);
+      final snip = pHit
+          .str('snippet')
+          .replaceAll('«', '')
+          .replaceAll('»', '')
+          .trim();
+      if (pid.isNotEmpty && snip.isNotEmpty) {
+        out.add(Passage(paperId: pid, page: pg, quote: snip));
+      }
+    }
+    return out;
+  }
+
   void close() {
     _http.close(force: true);
   }

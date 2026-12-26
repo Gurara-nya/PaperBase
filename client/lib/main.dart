@@ -21,6 +21,7 @@ import 'data/mcp_server.dart';
 import 'data/nas_http.dart';
 import 'data/pdf_cache_manager.dart';
 import 'data/pdf_extractor.dart';
+import 'data/secret_store.dart';
 import 'data/settings.dart';
 import 'data/store.dart';
 import 'model/model.dart';
@@ -71,6 +72,9 @@ Future<void> main(List<String> arguments) async {
     final savedHistory = histJson == null
         ? const <PaperHistoryEntry>[]
         : histJson.list('history', PaperHistoryEntry.fromJson);
+    final secretStore = SecretStore();
+    final savedAiKey =
+        (await secretStore.read(SecretStore.globalAiKeyName)) ?? '';
     final sample = await DemoBackend.load();
 
     late final ProviderContainer container;
@@ -135,6 +139,8 @@ Future<void> main(List<String> arguments) async {
       overrides: [
         storeProvider.overrideWithValue(store),
         backendProvider.overrideWithValue(backend),
+        secretStoreProvider.overrideWithValue(secretStore),
+        savedAiApiKeyProvider.overrideWithValue(savedAiKey),
         nasHttpClientProvider.overrideWithValue(nasClient),
         pdfCacheManagerProvider.overrideWithValue(pdfCache),
         savedSettingsProvider.overrideWithValue(settings),

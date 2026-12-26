@@ -42,6 +42,8 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
   late final double _initialSpot;
   var _tab = ReaderTab.knowledge;
   var _draft = '';
+  var _translateDraft = '';
+  int? _translatePage;
   var _wide = true;
   int? _probedRemoteBytes;
   bool _probingHead = false;
@@ -79,10 +81,19 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
     ),
   );
 
-  void _open(ReaderTab tab, {String? draft}) {
+  void _open(
+    ReaderTab tab, {
+    String? draft,
+    String? translateDraft,
+    int? translatePage,
+  }) {
     setState(() {
       _tab = tab;
       _draft = draft ?? _draft;
+      if (translateDraft != null) {
+        _translateDraft = translateDraft;
+        _translatePage = translatePage;
+      }
     });
     if (!_wide) {
       _showSheet();
@@ -130,6 +141,8 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
                               rebuild(() {});
                             },
                             draft: _draft,
+                            translateDraft: _translateDraft,
+                            translatePage: _translatePage,
                           );
                   },
                 ),
@@ -252,6 +265,8 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
                         tab: _tab,
                         onTab: (tab) => setState(() => _tab = tab),
                         draft: _draft,
+                        translateDraft: _translateDraft,
+                        translatePage: _translatePage,
                       ),
               );
             },
@@ -346,6 +361,11 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
                   initialPage: _initialPage,
                   initialSpot: _initialSpot,
                   onAsk: (text) => _open(ReaderTab.chat, draft: text),
+                  onTranslate: (text, page) => _open(
+                    ReaderTab.translate,
+                    translateDraft: text,
+                    translatePage: page,
+                  ),
                   onLookUp: _lookUp,
                 ),
         ),

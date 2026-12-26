@@ -8,12 +8,14 @@ import '../paper/paper_notes.dart';
 import 'reader_chat.dart';
 import 'reader_controller.dart';
 import 'reader_outline.dart';
+import 'reader_translate.dart';
 
 enum ReaderTab {
   knowledge('知识'),
   notes('批注'),
   outline('目录'),
-  chat('问答');
+  chat('问答'),
+  translate('翻译');
 
   const ReaderTab(this.label);
 
@@ -29,6 +31,8 @@ class ReaderPanel extends StatelessWidget {
     required this.tab,
     required this.onTab,
     required this.draft,
+    this.translateDraft = '',
+    this.translatePage,
   });
 
   final Paper paper;
@@ -36,6 +40,8 @@ class ReaderPanel extends StatelessWidget {
   final ReaderTab tab;
   final ValueChanged<ReaderTab> onTab;
   final String draft;
+  final String translateDraft;
+  final int? translatePage;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -90,6 +96,11 @@ class ReaderPanel extends StatelessWidget {
                 ),
               ),
               ReaderTab.chat => ReaderChat(paper: paper, draft: draft),
+              ReaderTab.translate => ReaderTranslate(
+                paper: paper,
+                draft: translateDraft,
+                draftPage: translatePage,
+              ),
             },
           ),
         ),

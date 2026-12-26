@@ -8,6 +8,7 @@ import '../../ui/ui.dart';
 import '../../widgets/marks.dart';
 import 'about_page.dart';
 import 'agent_page.dart';
+import 'ai_settings_page.dart';
 import 'backup_page.dart';
 import 'calls_page.dart';
 import 'intake_page.dart';
@@ -38,6 +39,9 @@ class ToolsPage extends ConsumerWidget {
     );
     final service = ref.watch(agentServiceProvider);
     final nasSync = ref.watch(nasSyncProvider);
+    final hasAiKey = ref.watch(
+      aiApiKeyProvider.select((k) => k.trim().isNotEmpty),
+    );
     final keys = library.keys.where((key) => key.enabled).length;
     Widget value(String text) => _Value(text);
     return Scaffold(
@@ -96,6 +100,14 @@ class ToolsPage extends ConsumerWidget {
           generateSection(
             title: 'Agent',
             items: [
+              ListItem.open(
+                leading: const GlyphIcon(AppGlyphs.sparkle),
+                title: const Text(AiSettingsPage.title),
+                trailing: value(
+                  hasAiKey ? settings.effectiveAiModel : '未填写密钥',
+                ),
+                widget: const AiSettingsPage(),
+              ),
               ListItem.open(
                 leading: const GlyphIcon(PaperGlyphs.robot),
                 title: const Text('Agent 接入'),

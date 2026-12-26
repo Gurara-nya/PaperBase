@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:prism_ui/prism_ui.dart' show ColorStyle, ThemeMode;
 
+import '../model/ai_models.dart';
 import '../model/json.dart';
 
 /// FlClash's seed colors; collections take theirs from the same row.
@@ -153,9 +154,23 @@ class AppSettings {
     this.nasToken = '',
     this.deviceName = '',
     this.cacheMaxBytes = 0,
+    this.aiBaseUrl = defaultAiBaseUrl,
+    this.aiModel = defaultAiModel,
+    this.aiQaModel = '',
+    this.aiProxyMode = AiProxyMode.system,
+    this.aiProxy = '',
+    this.translateTarget = TranslationLanguage.zhHans,
+    this.translateSecondary = TranslationLanguage.en,
+    this.autoTranslateSelection = false,
+    this.translateInstructions = '',
+    this.translateGlossary = const [],
     this.window,
     this.demoOffered = false,
   });
+
+  static const defaultAiBaseUrl = 'https://api.openai.com/v1';
+  static const defaultAiModel = 'gpt-5.4-mini';
+  static const maxGlossaryTermsPerRequest = 40;
 
   factory AppSettings.fromJson(Json json) => AppSettings(
     themeMode: json.choice('themeMode', ThemeMode.values, ThemeMode.system),
@@ -195,6 +210,28 @@ class AppSettings {
     nasToken: json.str('nasToken'),
     deviceName: json.str('deviceName'),
     cacheMaxBytes: json.integer('cacheMaxBytes', 0),
+    aiBaseUrl: json.str('aiBaseUrl', defaultAiBaseUrl),
+    aiModel: json.str('aiModel', defaultAiModel),
+    aiQaModel: json.str('aiQaModel'),
+    aiProxyMode: json.choice(
+      'aiProxyMode',
+      AiProxyMode.values,
+      AiProxyMode.system,
+    ),
+    aiProxy: json.str('aiProxy'),
+    translateTarget: json.choice(
+      'translateTarget',
+      TranslationLanguage.values,
+      TranslationLanguage.zhHans,
+    ),
+    translateSecondary: json.choice(
+      'translateSecondary',
+      TranslationLanguage.values,
+      TranslationLanguage.en,
+    ),
+    autoTranslateSelection: json.flag('autoTranslateSelection'),
+    translateInstructions: json.str('translateInstructions'),
+    translateGlossary: json.list('translateGlossary', GlossaryEntry.fromJson),
     window: WindowGeometry.fromJson(json.object('window')),
     demoOffered: json.flag('demoOffered'),
   );
@@ -249,6 +286,21 @@ class AppSettings {
   /// manually refreshed/cleared.
   final int cacheMaxBytes;
 
+  /// Global OpenAI / ChatGPT-compatible service settings (shared by AI Q&A and
+  /// AI Translation; the API Key itself is sealed in `SecretStore`).
+  final String aiBaseUrl;
+  final String aiModel;
+
+  /// Optional dedicated model for Q&A (empty = reuse [aiModel]).
+  final String aiQaModel;
+  final AiProxyMode aiProxyMode;
+  final String aiProxy;
+  final TranslationLanguage translateTarget;
+  final TranslationLanguage translateSecondary;
+  final bool autoTranslateSelection;
+  final String translateInstructions;
+  final List<GlossaryEntry> translateGlossary;
+
   final WindowGeometry? window;
 
   /// The sample library was put in once; removing it is final.
@@ -285,6 +337,16 @@ class AppSettings {
     String? nasToken,
     String? deviceName,
     int? cacheMaxBytes,
+    String? aiBaseUrl,
+    String? aiModel,
+    String? aiQaModel,
+    AiProxyMode? aiProxyMode,
+    String? aiProxy,
+    TranslationLanguage? translateTarget,
+    TranslationLanguage? translateSecondary,
+    bool? autoTranslateSelection,
+    String? translateInstructions,
+    List<GlossaryEntry>? translateGlossary,
     WindowGeometry? window,
     bool? demoOffered,
   }) => AppSettings(
@@ -317,6 +379,17 @@ class AppSettings {
     nasToken: nasToken ?? this.nasToken,
     deviceName: deviceName ?? this.deviceName,
     cacheMaxBytes: cacheMaxBytes ?? this.cacheMaxBytes,
+    aiBaseUrl: aiBaseUrl ?? this.aiBaseUrl,
+    aiModel: aiModel ?? this.aiModel,
+    aiQaModel: aiQaModel ?? this.aiQaModel,
+    aiProxyMode: aiProxyMode ?? this.aiProxyMode,
+    aiProxy: aiProxy ?? this.aiProxy,
+    translateTarget: translateTarget ?? this.translateTarget,
+    translateSecondary: translateSecondary ?? this.translateSecondary,
+    autoTranslateSelection:
+        autoTranslateSelection ?? this.autoTranslateSelection,
+    translateInstructions: translateInstructions ?? this.translateInstructions,
+    translateGlossary: translateGlossary ?? this.translateGlossary,
     window: window ?? this.window,
     demoOffered: demoOffered ?? this.demoOffered,
   );
@@ -351,6 +424,16 @@ class AppSettings {
     'nasToken': nasToken,
     'deviceName': deviceName,
     'cacheMaxBytes': cacheMaxBytes,
+    'aiBaseUrl': aiBaseUrl,
+    'aiModel': aiModel,
+    'aiQaModel': aiQaModel,
+    'aiProxyMode': aiProxyMode.name,
+    'aiProxy': aiProxy,
+    'translateTarget': translateTarget.name,
+    'translateSecondary': translateSecondary.name,
+    'autoTranslateSelection': autoTranslateSelection,
+    'translateInstructions': translateInstructions,
+    'translateGlossary': [for (final g in translateGlossary) g.toJson()],
     'window': window?.toJson(),
     'demoOffered': demoOffered,
   };
@@ -358,4 +441,23 @@ class AppSettings {
   bool get hasNasEndpoint =>
       nasToken.trim().isNotEmpty &&
       (nasPublicUrl.trim().isNotEmpty || nasLanUrl.trim().isNotEmpty);
+
+  String get effectiveAiBaseUrl =>
+      aiBaseUrl.trim().isEmpty ? defaultAiBaseUrl : aiBaseUrl.trim();
+
+  String get effectiveAiModel =>
+      aiModel.trim().isEmpty ? defaultAiModel : aiModel.trim();
+
+  String get effectiveAiQaModel =>
+      aiQaModel.trim().isEmpty ? effectiveAiModel : aiQaModel.trim();
+
+  TranslationLanguage targetLanguageFor(String text) =>
+      translateTarget.writes(text) && translateSecondary != translateTarget
+      ? translateSecondary
+      : translateTarget;
+
+  List<GlossaryEntry> matchedGlossaryIn(String text) => translateGlossary
+      .where((e) => e.isValid && e.appearsIn(text))
+      .take(maxGlossaryTermsPerRequest)
+      .toList();
 }

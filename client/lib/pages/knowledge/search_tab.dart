@@ -7,6 +7,7 @@ import '../../app/messages.dart';
 import '../../app/theme.dart';
 import '../../data/agent_view.dart';
 import '../../data/backend.dart';
+import '../../data/openai_service.dart';
 import '../../data/settings.dart';
 import '../../model/model.dart';
 import '../../state/state.dart';
@@ -423,6 +424,9 @@ class _Results extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colorScheme = context.colorScheme;
     final papers = ref.watch(libraryProvider.select((state) => state.papers));
+    final hasAiKey = ref.watch(
+      aiApiKeyProvider.select((k) => k.trim().isNotEmpty),
+    );
     final hits = result.hits;
     final demo = hits.any(
       (hit) => papers[hit.item.passage.paperId]?.demo ?? false,
@@ -487,6 +491,13 @@ class _Results extends ConsumerWidget {
                             glyph: AppGlyphs.search,
                             text: '论文库里没有找到相关原文。\nAgent 会得到同样的答复，不会拿别的内容来凑。\n可以换个说法，或者先导入相关论文。',
                           ),
+                        ),
+                      if (hasAiKey && hits.isNotEmpty)
+                        _LibraryAiSynthesisCard(
+                          key: ValueKey('ai-syn-${result.query.text}'),
+                          question: result.query.text,
+                          hits: hits,
+                          papers: papers,
                         ),
                       if (result.claims.isNotEmpty)
                         const _Title('相关论断', key: ValueKey('claims')),
@@ -568,6 +579,166 @@ class _AgentText extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           SelectableText(text, style: monospaceOf(context)),
+        ],
+      ),
+    );
+  }
+}
+
+class _LibraryAiSynthesisCard extends ConsumerStatefulWidget {
+  const _LibraryAiSynthesisCard({
+    super.key,
+    required this.question,
+    required this.hits,
+    required this.papers,
+  });
+
+  final String question;
+  final List<SearchHit> hits;
+  final Map<String, Paper> papers;
+
+  @override
+  ConsumerState<_LibraryAiSynthesisCard> createState() =>
+      _LibraryAiSynthesisCardState();
+}
+
+class _LibraryAiSynthesisCardState
+    extends ConsumerState<_LibraryAiSynthesisCard> {
+  StreamSubscription<String>? _sub;
+  bool _streaming = false;
+  String _answer = '';
+  String _error = '';
+
+  @override
+  void dispose() {
+    unawaited(_sub?.cancel());
+    super.dispose();
+  }
+
+  void _synthesize() {
+    unawaited(_sub?.cancel());
+    final apiKey = ref.read(aiApiKeyProvider).trim();
+    if (apiKey.isEmpty) {
+      return;
+    }
+    final settings = ref.read(settingsProvider);
+    final endpoint = OpenAiEndpoint.forQa(settings, apiKey);
+    final topHits = [
+      for (final (idx, h) in widget.hits.take(8).indexed)
+        (
+          index: idx + 1,
+          paper: widget.papers[h.item.passage.paperId],
+          item: h.item,
+        ),
+    ];
+    final messages = PaperQaPrompt.buildLibraryMessages(
+      question: widget.question,
+      hits: topHits,
+    );
+    final buf = StringBuffer();
+    setState(() {
+      _streaming = true;
+      _answer = '';
+      _error = '';
+    });
+    _sub = ref
+        .read(openAiServiceProvider)
+        .streamChat(endpoint: endpoint, messages: messages)
+        .listen(
+          (delta) {
+            buf.write(delta);
+            if (mounted) {
+              setState(() => _answer = buf.toString());
+            }
+          },
+          onError: (Object err) {
+            if (mounted) {
+              setState(() {
+                _streaming = false;
+                _error = '$err';
+              });
+            }
+          },
+          onDone: () {
+            if (mounted) {
+              setState(() {
+                _streaming = false;
+                _answer = buf.toString().trim();
+              });
+            }
+          },
+          cancelOnError: true,
+        );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = context.colorScheme;
+    final model = ref.watch(
+      settingsProvider.select((s) => s.effectiveAiQaModel),
+    );
+    return Block(
+      radius: 18,
+      padding: const EdgeInsets.fromLTRB(16, 12, 14, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 8,
+        children: [
+          Row(
+            spacing: 8,
+            children: [
+              Pill(label: 'AI 跨文献综合 · $model', glyph: AppGlyphs.sparkle),
+              const Spacer(),
+              if (_streaming)
+                const SizedBox.square(
+                  dimension: 15,
+                  child: ActivityIndicator(),
+                ),
+              if (_answer.isEmpty && !_streaming)
+                FilledButton(
+                  onPressed: _synthesize,
+                  child: const Text('生成 AI 综合解答'),
+                )
+              else ...[
+                if (_answer.isNotEmpty)
+                  TextAction(
+                    '复制',
+                    onPressed: () =>
+                        unawaited(copyText(_answer, message: '综合解答已复制')),
+                  ),
+                TextAction(
+                  _streaming ? '停止' : '重新生成',
+                  onPressed: () {
+                    if (_streaming) {
+                      unawaited(_sub?.cancel());
+                      setState(() => _streaming = false);
+                    } else {
+                      _synthesize();
+                    }
+                  },
+                ),
+              ],
+            ],
+          ),
+          if (_error.isNotEmpty)
+            Text(
+              _error,
+              style: AppTextStyle.footnote
+                  .of(context)
+                  .copyWith(color: colorScheme.error),
+            )
+          else if (_answer.isNotEmpty)
+            SelectableText(
+              _answer,
+              style: AppTextStyle.subheadline.of(context).copyWith(height: 1.5),
+            )
+          else if (!_streaming)
+            Text(
+              '基于下方检索到的 ${widget.hits.take(8).length} 条跨论文原文证据进行归纳与对比，并标注 [1]…[n] 引用来源。',
+              style: AppTextStyle.caption1
+                  .of(context)
+                  .copyWith(color: colorScheme.onSurfaceVariant),
+            ),
         ],
       ),
     );

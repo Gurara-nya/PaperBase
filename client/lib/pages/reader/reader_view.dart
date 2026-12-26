@@ -100,6 +100,7 @@ class ReaderView extends ConsumerStatefulWidget {
     required this.initialPage,
     this.initialSpot = 0,
     required this.onAsk,
+    this.onTranslate,
     required this.onLookUp,
   });
 
@@ -113,6 +114,9 @@ class ReaderView extends ConsumerStatefulWidget {
 
   /// Puts a question about a passage to the paper.
   final ValueChanged<String> onAsk;
+
+  /// Translates a selected passage in the reader's AI translation tab.
+  final void Function(String text, int? page)? onTranslate;
 
   /// Looks a passage up in the whole library.
   final ValueChanged<String> onLookUp;
@@ -357,6 +361,17 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     _show(
       _Target(anchor: bounds, below: _isBelow(bounds, _released), picks: picks),
     );
+    if (ref.read(settingsProvider).autoTranslateSelection && picks.isNotEmpty) {
+      final joined = picks.map((p) => p.text).join(' ');
+      if (joined.trim().isNotEmpty) {
+        ref.read(translationProvider.notifier).translate(
+          joined,
+          paperId: widget.paper.id,
+          paperTitle: widget.paper.title,
+          page: picks.first.page,
+        );
+      }
+    }
   }
 
   /// On the side of the text where the pointer let go, if there is room. A
@@ -600,6 +615,11 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
           widget.onAsk(text);
           leave();
         }),
+        if (widget.onTranslate != null)
+          MarkAction(AppGlyphs.language, '翻译', () {
+            widget.onTranslate!(text, target.picks.firstOrNull?.page);
+            leave();
+          }),
         MarkAction(AppGlyphs.search, '到知识库里查', () {
           leave();
           widget.onLookUp(text);

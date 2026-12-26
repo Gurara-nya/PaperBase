@@ -603,6 +603,28 @@ class LocalBackend with KnowledgeAnswers implements PaperBackend {
     scheduleManifestRefresh();
   }
 
+  /// Searches locally available extracted pages (`index/text/<id>.txt` or a
+  /// locally present PDF) for passages relevant to [question], without forcing
+  /// a full PDF download for remote-only NAS papers.
+  Future<List<Passage>> findLocalTextPassages(
+    Paper paper,
+    String question, {
+    int limit = 5,
+  }) async {
+    final txtFile = textCacheFile(store, paper.id);
+    if (!await txtFile.exists() && !paper.file.startsWith('asset:')) {
+      final localPdf = pdfPathOf(paper, store);
+      if (localPdf == null || !File(localPdf).existsSync()) {
+        return const [];
+      }
+    }
+    final pages = await loadPages(paper);
+    if (pages == null || pages.isEmpty) {
+      return const [];
+    }
+    return _findFullTextPassages(paper.id, pages, question, limit: limit);
+  }
+
   @override
   Stream<AnswerPart> ask(Paper paper, String question) async* {
     if (_own.items.any((item) => item.passage.paperId == paper.id) ||

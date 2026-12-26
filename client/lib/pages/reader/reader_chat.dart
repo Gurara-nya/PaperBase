@@ -12,6 +12,7 @@ import '../../ui/ui.dart';
 import '../../widgets/marks.dart';
 import '../../widgets/blocks.dart';
 import '../../widgets/passages.dart';
+import '../tools/ai_settings_page.dart' show showAiSetupDialog;
 
 const _starters = ['用了什么方法？', '主要结果是什么？', '有哪些局限？', '数据规模有多大？'];
 
@@ -164,15 +165,21 @@ class _ReaderChatState extends ConsumerState<ReaderChat> {
   }
 }
 
-class _Starters extends StatelessWidget {
+class _Starters extends ConsumerWidget {
   const _Starters({required this.paper, required this.onAsk});
 
   final Paper paper;
   final ValueChanged<String> onAsk;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final color = context.colorScheme.onSurfaceVariant;
+    final hasKey = ref.watch(
+      aiApiKeyProvider.select((k) => k.trim().isNotEmpty),
+    );
+    final qaModel = ref.watch(
+      settingsProvider.select((s) => s.effectiveAiQaModel),
+    );
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(20),
@@ -182,9 +189,15 @@ class _Starters extends StatelessWidget {
           children: [
             GlyphIcon(PaperGlyphs.chat, size: 28, color: color.opacity60),
             Text(
-              '回答从这篇论文已整理的知识里挑选，并附上原句。\n没有依据时会直接说没有。',
+              hasKey
+                  ? '已启用全局 AI 深度问答（$qaModel），基于本文原文依据流式作答并附页码引句。'
+                  : '回答从这篇论文已整理的知识里挑选，并附上原句。\n填入全局 ChatGPT / OpenAI API Key 后可开启 AI 多轮深度问答。',
               textAlign: TextAlign.center,
               style: AppTextStyle.footnote.of(context).copyWith(color: color),
+            ),
+            Chip(
+              label: hasKey ? 'AI 模型：$qaModel · 设置' : '填写全局 API Key',
+              onPressed: () => unawaited(showAiSetupDialog(context, ref)),
             ),
             MotionWrap(
               isCentered: true,
