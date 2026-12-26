@@ -13,6 +13,7 @@ import '../../widgets/empty.dart';
 import '../../widgets/open.dart';
 import '../../widgets/paper_actions.dart';
 import '../../widgets/split_pane.dart';
+import '../notes/memo_actions.dart';
 import 'reader_controller.dart';
 import 'reader_panel.dart';
 import 'reader_view.dart';
@@ -215,21 +216,25 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
         _probedRemoteBytes == null) {
       _probingHead = true;
       unawaited(
-        ref.read(nasHttpClientProvider).headPdf(paper.id).then((head) {
-          if (mounted) {
-            setState(() {
-              _probingHead = false;
-              _probedRemoteBytes = head?.bytes ?? -1;
-            });
-          }
-        }).catchError((_) {
-          if (mounted) {
-            setState(() {
-              _probingHead = false;
-              _probedRemoteBytes = -1;
-            });
-          }
-        }),
+        ref
+            .read(nasHttpClientProvider)
+            .headPdf(paper.id)
+            .then((head) {
+              if (mounted) {
+                setState(() {
+                  _probingHead = false;
+                  _probedRemoteBytes = head?.bytes ?? -1;
+                });
+              }
+            })
+            .catchError((_) {
+              if (mounted) {
+                setState(() {
+                  _probingHead = false;
+                  _probedRemoteBytes = -1;
+                });
+              }
+            }),
       );
     }
     final waitingHead =
@@ -276,7 +281,12 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
     );
   }
 
-  List<IconButtonData> _actions(bool missing, ReaderTint tint, bool panel) {
+  List<IconButtonData> _actions(
+    bool missing,
+    ReaderTint tint,
+    bool panel,
+    Paper? paper,
+  ) {
     final color = IconButtonData(
       glyph: AppGlyphs.sun,
       tooltip: '页面颜色',
@@ -301,6 +311,15 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
     // A phone's bar has room for the first alone.
     return [
       if (ViewScope.isMobileOf(context)) side,
+      if (paper != null && !ViewScope.isMobileOf(context))
+        IconButtonData(
+          glyph: AppGlyphs.star,
+          tooltip: paper.starred ? '取消星标' : '加星标',
+          isSelected: paper.starred,
+          onPressed: () => ref
+              .read(libraryProvider.notifier)
+              .editPaper(paper.id, (p) => p.copyWith(starred: !p.starred)),
+        ),
       if (!missing) color,
       if (!ViewScope.isMobileOf(context)) side,
     ];
@@ -325,16 +344,31 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
                   : _reader.searcher.goToNextMatch(),
             ),
           ),
-    iconActions: _actions(missing, tint, panel),
+    iconActions: _actions(missing, tint, panel, paper),
     menuItems: paper == null
         ? const []
-        : paperMenuItems(
-            context,
-            ref,
-            [paper],
-            showsRead: false,
-            showsDetail: false,
-          ),
+        : [
+            if (!missing)
+              PopupMenuItem(
+                glyph: PaperGlyphs.bookmark,
+                label: '引用当前页到笔记',
+                onPressed: () => addToMemo(context, ref, [
+                  MemoSource.paper(
+                    paper,
+                    page: _reader.viewer.isReady
+                        ? _reader.viewer.pageNumber ?? _initialPage
+                        : _initialPage,
+                  ),
+                ]),
+              ),
+            ...paperMenuItems(
+              context,
+              ref,
+              [paper],
+              showsRead: false,
+              showsDetail: false,
+            ),
+          ],
     body: Builder(
       builder: (context) => Padding(
         padding: EdgeInsets.only(top: context.appBarInset),

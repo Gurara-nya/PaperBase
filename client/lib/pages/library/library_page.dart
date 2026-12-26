@@ -22,6 +22,7 @@ import '../../widgets/split_pane.dart';
 import '../overview/overview_page.dart' show importMenuItems;
 import '../overview/status_card.dart' show ShareBar;
 import '../paper/paper_page.dart';
+import 'compare_page.dart';
 import 'filter_sheet.dart';
 import 'library_strip.dart';
 import 'paper_tile.dart';
@@ -462,7 +463,9 @@ class _BatchBar extends ConsumerWidget {
     final papers = [for (final id in ids) ?library.papers[id]];
     final notifier = ref.read(libraryProvider.notifier);
     final style = AppTextStyle.subheadline.of(context, emphasized: true);
+    final roomy = MediaQuery.sizeOf(context).width >= 600;
     return Plate(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         spacing: 2,
@@ -473,27 +476,52 @@ class _BatchBar extends ConsumerWidget {
               child: RollingText('已选 ${ids.length} 篇', style: style.toTabular),
             ),
           ),
-          IconButton(
-            tooltip: '标为已读',
-            onPressed: () => setReading(ref, ids, ReadState.read),
-            icon: const GlyphIcon(AppGlyphs.checkDouble),
+          TonalButton(
+            glyph: PaperGlyphs.balance,
+            label: '对比',
+            onPressed: papers.isEmpty
+                ? null
+                : () => openComparison(context, papers.map((p) => p.id)),
           ),
-          IconButton(
-            tooltip: '加星标',
-            onPressed: () => notifier.editPapers(
-              ids,
-              (paper) => paper.copyWith(starred: true),
+          PopupAnchor(
+            popupBuilder: (_) =>
+                PopupMenu(items: collectionMenuItems(context, ref, papers)),
+            targetBuilder: (open) => IconButton(
+              tooltip: '加入合集',
+              onPressed: open,
+              icon: const GlyphIcon(PaperGlyphs.folder),
             ),
-            icon: const GlyphIcon(AppGlyphs.star),
           ),
-          IconButton(
-            tooltip: '复制引用',
-            onPressed: () => copyCitations(
-              ref,
-              papers,
-              ref.read(settingsProvider).citationStyle,
+          SpringReveal(
+            axis: Axis.horizontal,
+            visible: roomy,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  tooltip: '标为已读',
+                  onPressed: () => setReading(ref, ids, ReadState.read),
+                  icon: const GlyphIcon(AppGlyphs.checkDouble),
+                ),
+                IconButton(
+                  tooltip: '加星标',
+                  onPressed: () => notifier.editPapers(
+                    ids,
+                    (paper) => paper.copyWith(starred: true),
+                  ),
+                  icon: const GlyphIcon(AppGlyphs.star),
+                ),
+                IconButton(
+                  tooltip: '复制引用',
+                  onPressed: () => copyCitations(
+                    ref,
+                    papers,
+                    ref.read(settingsProvider).citationStyle,
+                  ),
+                  icon: const GlyphIcon(PaperGlyphs.quote),
+                ),
+              ],
             ),
-            icon: const GlyphIcon(PaperGlyphs.quote),
           ),
           PopupAnchor(
             popupBuilder: (_) => PopupMenu(

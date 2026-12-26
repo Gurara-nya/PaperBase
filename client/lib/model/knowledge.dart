@@ -10,6 +10,7 @@ class Passage {
     required this.quote,
     required this.page,
     this.section = '',
+    this.at,
   });
 
   factory Passage.fromJson(Json json) => Passage(
@@ -17,6 +18,7 @@ class Passage {
     quote: json.str('quote'),
     page: json.integer('page', 1),
     section: json.str('section'),
+    at: json.numeric('at')?.toInt(),
   );
 
   final String paperId;
@@ -24,11 +26,15 @@ class Passage {
   final int page;
   final String section;
 
+  /// The selected occurrence when the same passage occurs twice on a page.
+  final int? at;
+
   Json toJson() => {
     'paperId': paperId,
     'quote': quote,
     'page': page,
     'section': section,
+    'at': ?at,
   };
 }
 

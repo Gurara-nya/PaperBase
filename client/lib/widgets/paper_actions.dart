@@ -19,6 +19,7 @@ import '../data/lumina_bridge.dart';
 import '../data/pdf_source.dart';
 import '../data/settings.dart';
 import '../model/model.dart';
+import '../pages/notes/memo_actions.dart';
 import '../pages/paper/paper_notes.dart' show notesMarkdown;
 import '../state/state.dart';
 import '../ui/ui.dart';
@@ -31,21 +32,29 @@ List<PopupMenuItem> paperMenuItems(
   List<Paper> papers, {
   bool showsRead = true,
   bool showsDetail = true,
+  bool allowSelection = false,
 }) {
-  final library = ref.read(libraryProvider);
   final notifier = ref.read(libraryProvider.notifier);
   final one = papers.length == 1 ? papers.first : null;
   final link = one == null ? null : PaperIdentifier.of(one)?.link;
   final ids = [for (final paper in papers) paper.id];
   final starred = papers.every((paper) => paper.starred);
   return [
+    if (one != null && allowSelection)
+      PopupMenuItem(
+        label: '多选文献',
+        glyph: AppGlyphs.selectAll,
+        onPressed: () => ref.read(selectionProvider.notifier).toggle(one.id),
+      ),
     if (one != null && showsRead)
       PopupMenuItem(
         label: '阅读',
         glyph: PaperGlyphs.openBook,
         onPressed: one.hasFile ? () => readPaper(context, ref, one.id) : null,
       ),
-    if (one != null && showsDetail)
+    if (one != null &&
+        showsDetail &&
+        (!allowSelection || !context.isMobileView))
       PopupMenuItem(
         label: '在新页面查看详情',
         glyph: AppGlyphs.info,
@@ -74,35 +83,16 @@ List<PopupMenuItem> paperMenuItems(
     PopupMenuItem(
       label: '合集',
       glyph: PaperGlyphs.folder,
-      subItems: [
-        for (final entry in library.collections)
-          PopupMenuItem(
-            label: entry.name,
-            checked: papers.every(
-              (paper) => paper.collections.contains(entry.id),
-            ),
-            keepsOpen: true,
-            onPressed: () => notifier.putInCollection(
-              ids,
-              entry.id,
-              !papers.every(
-                (paper) =>
-                    ref
-                        .read(libraryProvider)
-                        .papers[paper.id]
-                        ?.collections
-                        .contains(entry.id) ??
-                    false,
-              ),
-            ),
-          ),
-        PopupMenuItem(
-          label: '新建合集…',
-          glyph: AppGlyphs.add,
-          onPressed: () => unawaited(newCollection(context, ref, papers: ids)),
-        ),
-      ],
+      subItems: collectionMenuItems(context, ref, papers),
     ),
+    if (papers.isNotEmpty)
+      PopupMenuItem(
+        label: '引用到笔记',
+        glyph: AppGlyphs.compose,
+        onPressed: () => addToMemo(context, ref, [
+          for (final p in papers) MemoSource.paper(p),
+        ]),
+      ),
     PopupMenuItem(
       label: '添加标签…',
       glyph: PaperGlyphs.tag,
@@ -230,6 +220,42 @@ List<PopupMenuItem> paperMenuItems(
       glyph: AppGlyphs.delete,
       danger: true,
       onPressed: () => removePapers(ref, ids),
+    ),
+  ];
+}
+
+List<PopupMenuItem> collectionMenuItems(
+  BuildContext context,
+  WidgetRef ref,
+  List<Paper> papers,
+) {
+  final library = ref.read(libraryProvider);
+  final notifier = ref.read(libraryProvider.notifier);
+  final ids = [for (final p in papers) p.id];
+  return [
+    for (final entry in library.collections)
+      PopupMenuItem(
+        label: entry.name,
+        checked: papers.every((paper) => paper.collections.contains(entry.id)),
+        keepsOpen: true,
+        onPressed: () => notifier.putInCollection(
+          ids,
+          entry.id,
+          !papers.every(
+            (paper) =>
+                ref
+                    .read(libraryProvider)
+                    .papers[paper.id]
+                    ?.collections
+                    .contains(entry.id) ??
+                false,
+          ),
+        ),
+      ),
+    PopupMenuItem(
+      label: '新建合集…',
+      glyph: AppGlyphs.add,
+      onPressed: () => unawaited(newCollection(context, ref, papers: ids)),
     ),
   ];
 }
@@ -466,7 +492,11 @@ void removeHighlight(WidgetRef ref, Highlight highlight) {
   final library = ref.read(libraryProvider.notifier);
   library.removeHighlight(highlight.id);
   showMessage(
-    highlight.note.isEmpty ? '已删除划线，点这里撤销' : '已删除划线和批注，点这里撤销',
+    highlight.isBookmark
+        ? '已移除书签，点这里撤销'
+        : highlight.note.isEmpty
+        ? '已删除划线，点这里撤销'
+        : '已删除划线和批注，点这里撤销',
     onTap: () => library.restoreHighlight(highlight),
   );
 }
@@ -519,6 +549,10 @@ Future<void> newCollection(
   );
   if (papers.isNotEmpty) {
     notifier.putInCollection(papers, entry.id, true);
+    showMessage(
+      '已将 ${papers.length} 篇文献加入「${entry.name}」',
+      level: BannerLevel.success,
+    );
   }
 }
 

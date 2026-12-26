@@ -213,7 +213,12 @@ class _PaperTileState extends ConsumerState<PaperTile> {
             right: lerpDouble(buttons, _pad, t.clamp(0, 1)),
             top: lerpDouble(buttons, (rowHeight - 30) / 2, t.clamp(0, 1)),
             child: SpringFade(
-              visible: !selecting && (active || paper.starred || frame.isList),
+              visible:
+                  !selecting &&
+                  (active ||
+                      paper.starred ||
+                      frame.isList ||
+                      context.isMobileView),
               scale: 0.7,
               child: _Corner(paper: paper, shows: active || frame.isList),
             ),
@@ -232,6 +237,7 @@ class _PaperTileState extends ConsumerState<PaperTile> {
           selection.contains(paper.id)
               ? [for (final id in selection) ?library.papers[id]]
               : [paper],
+          allowSelection: selection.isEmpty,
         );
       },
       child: MouseRegion(
@@ -349,7 +355,9 @@ class _Corner extends ConsumerWidget {
             alignment: AlignmentDirectional.centerEnd,
             child: PopupAnchor(
               popupBuilder: (_) => PopupMenu(
-                items: paperMenuItems(context, ref, [paper]),
+                items: paperMenuItems(context, ref, [
+                  paper,
+                ], allowSelection: true),
                 maxVisibleItems: 12,
               ),
               targetBuilder: (open) => _CornerButton(

@@ -302,6 +302,13 @@ class PaperBaseDB:
                     revision INTEGER NOT NULL DEFAULT 1
                 );
 
+                CREATE TABLE IF NOT EXISTS notebook (
+                    id TEXT PRIMARY KEY,
+                    revision TEXT NOT NULL,
+                    seq INTEGER NOT NULL UNIQUE,
+                    data_json TEXT
+                );
+
                 CREATE TABLE IF NOT EXISTS paper_history (
                     seq INTEGER PRIMARY KEY AUTOINCREMENT,
                     paper_id TEXT NOT NULL DEFAULT '',
@@ -786,6 +793,7 @@ class PaperBaseDB:
             "highlights": count("SELECT COUNT(*) FROM highlights WHERE deleted=0"),
             "qa_records": count("SELECT COUNT(*) FROM qa_records WHERE deleted=0"),
             "reviews": count("SELECT COUNT(*) FROM reviews WHERE deleted=0"),
+            "notebook_seq": count("SELECT COALESCE(MAX(seq),0) FROM notebook"),
             "history_events": count("SELECT COUNT(*) FROM paper_history"),
         }
 
@@ -1326,6 +1334,72 @@ class PaperBaseDB:
         return {"query": clean, "knowledge_hits": k_hits, "page_hits": p_hits}
 
     # ------------------------------------------------------------------ mutations & bidirectional sync
+
+    def sync_notebook(self, payload: dict[str, Any], actor: str) -> dict[str, Any]:
+        """Sync notebook entries independently from papers, preserving tombstones.
+
+        A retry uses the same revision. Stale writers receive the canonical
+        version so the client can keep their unsent edit as a separate copy.
+        Private note contents never go into the shared paper history.
+        """
+        since = payload.get("since", 0)
+        changes = payload.get("changes", [])
+        if type(since) is not int or since < 0 or since >= 2**63 or not isinstance(changes, list):
+            raise ValueError("笔记同步参数无效")
+        requested: set[str] = set()
+        updated = 0
+        with self._write_lock, self._conn() as conn:
+            for change in changes:
+                if not isinstance(change, dict) or "data" not in change:
+                    raise ValueError("笔记变更缺少内容")
+                nid = change.get("id")
+                revision = change.get("revision")
+                base = change.get("base", "")
+                data = change["data"]
+                if (not all(isinstance(x, str) and re.fullmatch(r"[a-zA-Z0-9._-]{1,160}", x)
+                            for x in (nid, revision)) or nid in requested or not isinstance(base, str)):
+                    raise ValueError("笔记编号或版本无效")
+                if data is not None and (
+                    not isinstance(data, dict) or data.get("id") != nid
+                    or not isinstance(data.get("title"), str) or not isinstance(data.get("body"), str)
+                    or not isinstance(data.get("sources"), list)
+                    or any(not isinstance(s, dict) or not isinstance(s.get("paperId"), str)
+                           or type(s.get("number")) is not int or s["number"] < 1 for s in data["sources"])
+                ):
+                    raise ValueError("笔记正文或引用格式无效")
+                requested.add(nid)
+                row = conn.execute("SELECT revision FROM notebook WHERE id=?", (nid,)).fetchone()
+                current = row["revision"] if row else ""
+                if revision == current or current != base:
+                    continue
+                updated = self._record_event(
+                    conn, paper_id="", entity_type="memo", entity_id=nid,
+                    action="delete" if data is None else "update",
+                    summary="删除随记" if data is None else "更新随记", actor=actor,
+                )
+                conn.execute(
+                    "INSERT OR REPLACE INTO notebook(id, revision, seq, data_json) VALUES (?,?,?,?)",
+                    (nid, revision, updated, None if data is None else json.dumps(data, ensure_ascii=False)),
+                )
+            cursor = conn.execute("SELECT COALESCE(MAX(seq),0) FROM notebook").fetchone()[0]
+            if since > cursor:
+                since = 0
+            rows = {row["id"]: row for row in conn.execute(
+                "SELECT * FROM notebook WHERE seq > ? ORDER BY seq", (since,)
+            )}
+            for nid in requested - rows.keys():
+                row = conn.execute("SELECT * FROM notebook WHERE id=?", (nid,)).fetchone()
+                if row is None:
+                    raise ValueError("服务器缺少笔记的基础版本，请检查同步目标")
+                rows[nid] = row
+            entries = [
+                {"id": row["id"], "revision": row["revision"],
+                 "data": json.loads(row["data_json"]) if row["data_json"] else None}
+                for row in rows.values()
+            ]
+        if updated:
+            self._notify_listeners(updated)
+        return {"ok": True, "cursor": cursor, "entries": entries}
 
     def apply_push(self, payload: dict[str, Any], actor: str = "device") -> dict[str, Any]:
         """Applies batched client mutations atomically in SQLite, records

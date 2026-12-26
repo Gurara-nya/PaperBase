@@ -27,9 +27,14 @@ enum PaperTab {
 
 /// A paper on a page of its own.
 class PaperPage extends ConsumerStatefulWidget {
-  const PaperPage({super.key, required this.paperId});
+  const PaperPage({
+    super.key,
+    required this.paperId,
+    this.initialTab = PaperTab.info,
+  });
 
   final String paperId;
+  final PaperTab initialTab;
 
   @override
   ConsumerState<PaperPage> createState() => _PaperPageState();
@@ -86,6 +91,7 @@ class _PaperPageState extends ConsumerState<PaperPage> {
                       constraints: const BoxConstraints(maxWidth: 720),
                       child: _Detail(
                         paper: paper,
+                        initialTab: widget.initialTab,
                         onMerged: (id) => setState(() => _id = id),
                       ),
                     ),
@@ -150,17 +156,22 @@ class _PaperPaneState extends ConsumerState<PaperPane> {
 }
 
 class _Detail extends ConsumerStatefulWidget {
-  const _Detail({required this.paper, this.onMerged});
+  const _Detail({
+    required this.paper,
+    this.onMerged,
+    this.initialTab = PaperTab.info,
+  });
 
   final Paper paper;
   final ValueChanged<String>? onMerged;
+  final PaperTab initialTab;
 
   @override
   ConsumerState<_Detail> createState() => _DetailState();
 }
 
 class _DetailState extends ConsumerState<_Detail> {
-  var _tab = PaperTab.info;
+  late var _tab = widget.initialTab;
 
   @override
   Widget build(BuildContext context) {

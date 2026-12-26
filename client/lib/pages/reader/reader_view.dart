@@ -15,6 +15,7 @@ import '../../ui/ui.dart';
 import '../../widgets/empty.dart';
 import '../../widgets/paper_actions.dart';
 import '../../widgets/plate.dart';
+import '../notes/memo_actions.dart';
 import 'reader_bar.dart';
 import 'reader_controller.dart';
 import 'reader_selection.dart';
@@ -364,12 +365,14 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
     if (ref.read(settingsProvider).autoTranslateSelection && picks.isNotEmpty) {
       final joined = picks.map((p) => p.text).join(' ');
       if (joined.trim().isNotEmpty) {
-        ref.read(translationProvider.notifier).translate(
-          joined,
-          paperId: widget.paper.id,
-          paperTitle: widget.paper.title,
-          page: picks.first.page,
-        );
+        ref
+            .read(translationProvider.notifier)
+            .translate(
+              joined,
+              paperId: widget.paper.id,
+              paperTitle: widget.paper.title,
+              page: picks.first.page,
+            );
       }
     }
   }
@@ -378,7 +381,8 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
   /// hand covers what is below it.
   bool _isBelow(Rect bounds, Offset? released) {
     final view = _viewer.visibleRect;
-    final need = 64 / _viewer.currentZoom;
+    final need =
+        (_viewer.viewSize.width < 444 ? 122 : 74) / _viewer.currentZoom;
     if (bounds.top - need < view.top) {
       return true;
     }
@@ -607,6 +611,25 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
       },
       actions: [
         MarkAction(PaperGlyphs.note, '写批注', () => unawaited(_annotate(target))),
+        MarkAction(AppGlyphs.compose, '引用到笔记', () {
+          final sources = [
+            if (mark != null)
+              MemoSource.highlight(mark, widget.paper)
+            else
+              for (final pick in target.picks)
+                MemoSource.passage(
+                  Passage(
+                    paperId: widget.paper.id,
+                    page: pick.page,
+                    quote: pick.text,
+                    at: pick.at,
+                  ),
+                  widget.paper,
+                ),
+          ];
+          leave();
+          unawaited(addToMemo(context, ref, sources));
+        }),
         MarkAction(AppGlyphs.copy, '复制', () {
           unawaited(copyText(text));
           leave();
@@ -762,6 +785,7 @@ class _ReaderViewState extends ConsumerState<ReaderView> {
                 ? null
                 : _Foot(
                     reader: _reader,
+                    paperId: widget.paper.id,
                     ended:
                         _atEnd &&
                         _moved &&
@@ -1160,11 +1184,13 @@ class _ThumbState extends State<_Thumb> {
 class _Foot extends StatelessWidget {
   const _Foot({
     required this.reader,
+    required this.paperId,
     required this.ended,
     required this.onFinish,
   });
 
   final ReaderController reader;
+  final String paperId;
   final bool ended;
   final VoidCallback onFinish;
 
@@ -1321,81 +1347,139 @@ class _Foot extends StatelessWidget {
               }
               final page = viewer.pageNumber ?? 1;
               final zoom = viewer.currentZoom;
-              return Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  button(
-                    AppGlyphs.chevronUp,
-                    '上一页',
-                    page <= 1 ? null : () => unawaited(reader.turn(-1)),
-                  ),
-                  Tooltip(
-                    message: '跳到某一页',
-                    child: PressSurface(
-                      fill: Colors.transparent,
-                      shape: AppShape.full,
-                      onPressed: () => unawaited(_askPage(context)),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 6,
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            RollingNumber('$page', style: style),
-                            Text(' / ${viewer.pageCount}', style: style),
-                          ],
+              return FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    PageBookmarkButton(paperId: paperId, page: page),
+                    button(
+                      AppGlyphs.chevronUp,
+                      '上一页',
+                      page <= 1 ? null : () => unawaited(reader.turn(-1)),
+                    ),
+                    Tooltip(
+                      message: '跳到某一页',
+                      child: PressSurface(
+                        fill: Colors.transparent,
+                        shape: AppShape.full,
+                        onPressed: () => unawaited(_askPage(context)),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 6,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              RollingNumber('$page', style: style),
+                              Text(' / ${viewer.pageCount}', style: style),
+                            ],
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  button(
-                    AppGlyphs.chevronDown,
-                    '下一页',
-                    page >= viewer.pageCount
-                        ? null
-                        : () => unawaited(reader.turn(1)),
-                  ),
-                  Container(
-                    width: 1,
-                    height: 16,
-                    margin: const EdgeInsets.symmetric(horizontal: 6),
-                    color: context.colorScheme.outlineVariant,
-                  ),
-                  button(
-                    PaperGlyphs.zoomOut,
-                    '缩小',
-                    zoom <= viewer.minScale * 1.01
-                        ? null
-                        : () => reader.zoomBy(1 / 1.2),
-                  ),
-                  SizedBox(
-                    width: 46 * MediaQuery.textScalerOf(context).scale(1),
-                    child: Text(
-                      '${(zoom * 72 / 96 * 100).round()}%',
-                      textAlign: TextAlign.center,
-                      style: style,
+                    button(
+                      AppGlyphs.chevronDown,
+                      '下一页',
+                      page >= viewer.pageCount
+                          ? null
+                          : () => unawaited(reader.turn(1)),
                     ),
-                  ),
-                  button(
-                    PaperGlyphs.zoomIn,
-                    '放大',
-                    zoom >= viewer.maxScale * 0.99
-                        ? null
-                        : () => reader.zoomBy(1.2),
-                  ),
-                  button(
-                    PaperGlyphs.fitWidth,
-                    '适合宽度',
-                    () => unawaited(reader.fitWidth()),
-                  ),
-                ],
+                    Container(
+                      width: 1,
+                      height: 16,
+                      margin: const EdgeInsets.symmetric(horizontal: 6),
+                      color: context.colorScheme.outlineVariant,
+                    ),
+                    button(
+                      PaperGlyphs.zoomOut,
+                      '缩小',
+                      zoom <= viewer.minScale * 1.01
+                          ? null
+                          : () => reader.zoomBy(1 / 1.2),
+                    ),
+                    SizedBox(
+                      width: 46 * MediaQuery.textScalerOf(context).scale(1),
+                      child: Text(
+                        '${(zoom * 72 / 96 * 100).round()}%',
+                        textAlign: TextAlign.center,
+                        style: style,
+                      ),
+                    ),
+                    button(
+                      PaperGlyphs.zoomIn,
+                      '放大',
+                      zoom >= viewer.maxScale * 0.99
+                          ? null
+                          : () => reader.zoomBy(1.2),
+                    ),
+                    button(
+                      PaperGlyphs.fitWidth,
+                      '适合宽度',
+                      () => unawaited(reader.fitWidth()),
+                    ),
+                  ],
+                ),
               );
             },
           ),
         ),
       ],
+    );
+  }
+}
+
+class PageBookmarkButton extends ConsumerWidget {
+  const PageBookmarkButton({
+    super.key,
+    required this.paperId,
+    required this.page,
+  });
+  final String paperId;
+  final int page;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final mark = ref.watch(
+      highlightsProvider(paperId).select(
+        (marks) =>
+            marks.where((m) => m.isBookmark && m.page == page).firstOrNull,
+      ),
+    );
+    final scheme = context.colorScheme;
+    return Tooltip(
+      message: mark == null ? '标记当前页' : '移除本页书签',
+      child: PressSurface(
+        onPressed: () {
+          if (mark != null) {
+            removeHighlight(ref, mark);
+          } else {
+            ref.read(libraryProvider.notifier).bookmark(paperId, page);
+            showMessage('已标记第 $page 页，可在「笔记 → 批注」里回读');
+          }
+        },
+        fill: Colors.transparent,
+        shape: AppShape.circle,
+        child: SizedBox.square(
+          dimension: 34,
+          child: SpringBuilder(
+            value: mark == null ? 0 : 1,
+            spring: Springs.lively,
+            builder: (context, t, _) => Center(
+              child: GlyphIcon(
+                PaperGlyphs.bookmark,
+                size: 18 + 2 * t,
+                fill: t.clamp(0, 1),
+                color: Color.lerp(
+                  scheme.onSurface,
+                  scheme.primary,
+                  t.clamp(0, 1),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

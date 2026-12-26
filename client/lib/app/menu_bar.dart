@@ -206,7 +206,7 @@ class _AppMenuBarState extends ConsumerState<AppMenuBar> {
         label: '显示',
         menus: [
           group([
-            for (final (index, tab) in AppTab.values.indexed)
+            for (final (index, tab) in AppTab.primary.indexed)
               item(
                 tab.label,
                 () => _go(tab),

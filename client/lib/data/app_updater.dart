@@ -8,10 +8,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
 import '../app/platform_bridge.dart';
+import '../app/version.dart';
 import 'system_proxy.dart';
 
-/// Current semantic version of the PaperBase client.
-const kCurrentAppVersion = '0.7.0';
+export '../app/version.dart';
+
 const _kLatestReleaseApi =
     'https://api.github.com/repos/Gurara-nya/PaperBase/releases/latest';
 

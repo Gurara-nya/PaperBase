@@ -17,6 +17,7 @@ import '../data/pdf_source.dart';
 import '../model/model.dart';
 import 'base.dart';
 import 'library.dart';
+import 'notebook.dart';
 
 /// Incremented whenever the local PDF cache acquires, updates, or evicts a file.
 class PdfCacheRevision extends Notifier<int> {
@@ -55,9 +56,7 @@ final pdfCacheManagerProvider = Provider<PdfCacheManager>((ref) {
 // Persistent Per-Paper Q&A Records (`index/qa_history.json` + NAS `qa_records`)
 // ---------------------------------------------------------------------------
 
-final savedQaRecordsProvider = Provider<List<PaperQaRecord>>(
-  (ref) => const [],
-);
+final savedQaRecordsProvider = Provider<List<PaperQaRecord>>((ref) => const []);
 
 class QaRecordsNotifier extends Notifier<List<PaperQaRecord>> {
   @override
@@ -65,10 +64,14 @@ class QaRecordsNotifier extends Notifier<List<PaperQaRecord>> {
 
   void _save(List<PaperQaRecord> next) {
     state = next;
-    ref.read(storeProvider).write(
-      'index/qa_history',
-      () => {'records': [for (final r in state) r.toJson()]},
-    );
+    ref
+        .read(storeProvider)
+        .write(
+          'index/qa_history',
+          () => {
+            'records': [for (final r in state) r.toJson()],
+          },
+        );
   }
 
   void upsert(PaperQaRecord record, {bool fromRemote = false}) {
@@ -95,13 +98,15 @@ class QaRecordsNotifier extends Notifier<List<PaperQaRecord>> {
     next.sort((a, b) => a.createdAt.compareTo(b.createdAt));
     _save(next);
     if (!fromRemote) {
-      ref.read(paperHistoryProvider.notifier).recordLocal(
-        paperId: record.paperId,
-        entityType: 'qa',
-        entityId: record.id,
-        action: 'ask',
-        summary: '提问：${_clip(record.question, 42)}',
-      );
+      ref
+          .read(paperHistoryProvider.notifier)
+          .recordLocal(
+            paperId: record.paperId,
+            entityType: 'qa',
+            entityId: record.id,
+            action: 'ask',
+            summary: '提问：${_clip(record.question, 42)}',
+          );
       ref.read(nasSyncProvider.notifier).markQaUpserted(record.id);
     }
   }
@@ -111,15 +116,20 @@ class QaRecordsNotifier extends Notifier<List<PaperQaRecord>> {
     if (old == null) {
       return;
     }
-    _save([for (final r in state) if (r.id != id) r]);
+    _save([
+      for (final r in state)
+        if (r.id != id) r,
+    ]);
     if (!fromRemote) {
-      ref.read(paperHistoryProvider.notifier).recordLocal(
-        paperId: old.paperId,
-        entityType: 'qa',
-        entityId: id,
-        action: 'delete',
-        summary: '删除问答：${_clip(old.question, 36)}',
-      );
+      ref
+          .read(paperHistoryProvider.notifier)
+          .recordLocal(
+            paperId: old.paperId,
+            entityType: 'qa',
+            entityId: id,
+            action: 'delete',
+            summary: '删除问答：${_clip(old.question, 36)}',
+          );
       ref.read(nasSyncProvider.notifier).markQaDeleted(id);
     }
   }
@@ -132,7 +142,10 @@ class QaRecordsNotifier extends Notifier<List<PaperQaRecord>> {
     if (toRemove.isEmpty) {
       return;
     }
-    _save([for (final r in state) if (r.paperId != paperId) r]);
+    _save([
+      for (final r in state)
+        if (r.paperId != paperId) r,
+    ]);
     for (final id in toRemove) {
       ref.read(nasSyncProvider.notifier).markQaDeleted(id);
     }
@@ -174,7 +187,10 @@ final paperQaProvider = Provider.family<List<PaperQaRecord>, String>((
   paperId,
 ) {
   final all = ref.watch(qaRecordsProvider);
-  return [for (final r in all) if (r.paperId == paperId) r];
+  return [
+    for (final r in all)
+      if (r.paperId == paperId) r,
+  ];
 });
 
 // ---------------------------------------------------------------------------
@@ -197,10 +213,14 @@ class PaperHistoryNotifier extends Notifier<List<PaperHistoryEntry>> {
         ? next.sublist(0, _maxStored)
         : next;
     state = trimmed;
-    ref.read(storeProvider).write(
-      'index/paper_history',
-      () => {'history': [for (final h in state) h.toJson()]},
-    );
+    ref
+        .read(storeProvider)
+        .write(
+          'index/paper_history',
+          () => {
+            'history': [for (final h in state) h.toJson()],
+          },
+        );
   }
 
   void recordLocal({
@@ -262,7 +282,10 @@ final paperHistoryProvider =
 final historyForPaperProvider =
     Provider.family<List<PaperHistoryEntry>, String>((ref, paperId) {
       final all = ref.watch(paperHistoryProvider);
-      return [for (final e in all) if (e.paperId == paperId) e];
+      return [
+        for (final e in all)
+          if (e.paperId == paperId) e,
+      ];
     });
 
 String _clip(String text, int max) {
@@ -384,11 +407,15 @@ class NasSyncNotifier extends Notifier<NasSyncStatus> {
       unawaited(_sseSub?.cancel());
     });
     _observeLocalLibraryDiffs();
+    ref.listen(notebookProvider, (_, book) {
+      if (book.pending.isNotEmpty) _scheduleOutboundPush();
+    });
     return const NasSyncStatus();
   }
 
-  File get _stateFile =>
-      File(p.join(ref.read(storeProvider).root.path, 'index', 'nas_sync_state.json'));
+  File get _stateFile => File(
+    p.join(ref.read(storeProvider).root.path, 'index', 'nas_sync_state.json'),
+  );
 
   bool get isApplyingRemote => _applyingRemote;
 
@@ -409,6 +436,7 @@ class NasSyncNotifier extends Notifier<NasSyncStatus> {
           continue;
         }
         final old = prev.papers[entry.key];
+        if (identical(old, paper)) continue;
         if (old == null ||
             !const DeepCollectionEquality().equals(
               old.toJson(),
@@ -432,21 +460,25 @@ class NasSyncNotifier extends Notifier<NasSyncStatus> {
 
           // Local history breadcrumb for meaningful manual edits
           if (old == null) {
-            ref.read(paperHistoryProvider.notifier).recordLocal(
-              paperId: paper.id,
-              entityType: 'paper',
-              entityId: paper.id,
-              action: 'create',
-              summary: '新增文献《${_clip(paper.title, 36)}》',
-            );
+            ref
+                .read(paperHistoryProvider.notifier)
+                .recordLocal(
+                  paperId: paper.id,
+                  entityType: 'paper',
+                  entityId: paper.id,
+                  action: 'create',
+                  summary: '新增文献《${_clip(paper.title, 36)}》',
+                );
           } else if (old.note != paper.note) {
-            ref.read(paperHistoryProvider.notifier).recordLocal(
-              paperId: paper.id,
-              entityType: 'paper',
-              entityId: paper.id,
-              action: 'note',
-              summary: '更新了读书笔记',
-            );
+            ref
+                .read(paperHistoryProvider.notifier)
+                .recordLocal(
+                  paperId: paper.id,
+                  entityType: 'paper',
+                  entityId: paper.id,
+                  action: 'note',
+                  summary: '更新了读书笔记',
+                );
           }
         }
       }
@@ -498,6 +530,9 @@ class NasSyncNotifier extends Notifier<NasSyncStatus> {
       for (final entry in nextHl.entries) {
         final old = prevHl[entry.key];
         if (old == null ||
+            old.paperId != entry.value.paperId ||
+            old.page != entry.value.page ||
+            old.at != entry.value.at ||
             old.note != entry.value.note ||
             old.color != entry.value.color ||
             old.quote != entry.value.quote) {
@@ -505,14 +540,16 @@ class NasSyncNotifier extends Notifier<NasSyncStatus> {
           _dirtyDeletedHighlights.remove(entry.key);
           changed = true;
           if (old == null) {
-            ref.read(paperHistoryProvider.notifier).recordLocal(
-              paperId: entry.value.paperId,
-              entityType: 'highlight',
-              entityId: entry.key,
-              action: 'annotate',
-              summary:
-                  '第 ${entry.value.page} 页批注：${_clip(entry.value.note.isNotEmpty ? entry.value.note : entry.value.quote, 36)}',
-            );
+            ref
+                .read(paperHistoryProvider.notifier)
+                .recordLocal(
+                  paperId: entry.value.paperId,
+                  entityType: 'highlight',
+                  entityId: entry.key,
+                  action: 'annotate',
+                  summary:
+                      '第 ${entry.value.page} 页批注：${_clip(entry.value.note.isNotEmpty ? entry.value.note : entry.value.quote, 36)}',
+                );
           }
         }
       }
@@ -666,7 +703,9 @@ class NasSyncNotifier extends Notifier<NasSyncStatus> {
         _dirtyPapers.addAll(json.strings('dirtyPapers'));
         _dirtyDeletedPapers.addAll(json.strings('dirtyDeletedPapers'));
         _dirtyCollections.addAll(json.strings('dirtyCollections'));
-        _dirtyDeletedCollections.addAll(json.strings('dirtyDeletedCollections'));
+        _dirtyDeletedCollections.addAll(
+          json.strings('dirtyDeletedCollections'),
+        );
         _dirtyHighlights.addAll(json.strings('dirtyHighlights'));
         _dirtyDeletedHighlights.addAll(json.strings('dirtyDeletedHighlights'));
         _dirtyQa.addAll(json.strings('dirtyQa'));
@@ -686,25 +725,27 @@ class NasSyncNotifier extends Notifier<NasSyncStatus> {
 
   void _persistSyncState() {
     try {
-      ref.read(storeProvider).write(
-        'index/nas_sync_state',
-        () => {
-          'lastSyncSeq': state.lastSyncSeq,
-          if (state.lastSyncedAt != null)
-            'lastSyncedAt': state.lastSyncedAt!.toIso8601String(),
-          'dirtyPapers': _dirtyPapers.toList(),
-          'dirtyDeletedPapers': _dirtyDeletedPapers.toList(),
-          'dirtyCollections': _dirtyCollections.toList(),
-          'dirtyDeletedCollections': _dirtyDeletedCollections.toList(),
-          'dirtyHighlights': _dirtyHighlights.toList(),
-          'dirtyDeletedHighlights': _dirtyDeletedHighlights.toList(),
-          'dirtyQa': _dirtyQa.toList(),
-          'dirtyDeletedQa': _dirtyDeletedQa.toList(),
-          'dirtyReviews': _dirtyReviews.toList(),
-          'dirtyDeletedReviews': _dirtyDeletedReviews.toList(),
-          'pendingPdfUploads': _pendingPdfUploads.toList(),
-        },
-      );
+      ref
+          .read(storeProvider)
+          .write(
+            'index/nas_sync_state',
+            () => {
+              'lastSyncSeq': state.lastSyncSeq,
+              if (state.lastSyncedAt != null)
+                'lastSyncedAt': state.lastSyncedAt!.toIso8601String(),
+              'dirtyPapers': _dirtyPapers.toList(),
+              'dirtyDeletedPapers': _dirtyDeletedPapers.toList(),
+              'dirtyCollections': _dirtyCollections.toList(),
+              'dirtyDeletedCollections': _dirtyDeletedCollections.toList(),
+              'dirtyHighlights': _dirtyHighlights.toList(),
+              'dirtyDeletedHighlights': _dirtyDeletedHighlights.toList(),
+              'dirtyQa': _dirtyQa.toList(),
+              'dirtyDeletedQa': _dirtyDeletedQa.toList(),
+              'dirtyReviews': _dirtyReviews.toList(),
+              'dirtyDeletedReviews': _dirtyDeletedReviews.toList(),
+              'pendingPdfUploads': _pendingPdfUploads.toList(),
+            },
+          );
     } on Object {
       // Store already closed during teardown.
     }
@@ -746,7 +787,9 @@ class NasSyncNotifier extends Notifier<NasSyncStatus> {
     );
 
     try {
-      final overview = await client.fetchOverview(forceProbe: forceFullBootstrap);
+      final overview = await client.fetchOverview(
+        forceProbe: forceFullBootstrap,
+      );
       final statsMap = <String, int>{};
       if (overview['stats'] is Map) {
         for (final e in (overview['stats'] as Map).entries) {
@@ -755,10 +798,7 @@ class NasSyncNotifier extends Notifier<NasSyncStatus> {
           }
         }
       }
-      state = state.copyWith(
-        route: client.activeRoute,
-        remoteStats: statsMap,
-      );
+      state = state.copyWith(route: client.activeRoute, remoteStats: statsMap);
 
       if (_hasOutboundDirty) {
         state = state.copyWith(progressNote: '正在同步本地修改到 NAS…');
@@ -770,6 +810,8 @@ class NasSyncNotifier extends Notifier<NasSyncStatus> {
       } else {
         await _pullIncrementalChanges(client);
       }
+      await _syncNotebook(client, statsMap, full: forceFullBootstrap);
+      if (_hasOutboundDirty) _scheduleOutboundPush();
 
       state = state.copyWith(
         syncing: false,
@@ -793,6 +835,26 @@ class NasSyncNotifier extends Notifier<NasSyncStatus> {
       }
       return false;
     }
+  }
+
+  /// Older servers cannot store free-standing notes. Do not send them a
+  /// mutation they would silently discard or clear any pending local edits.
+  Future<void> _syncNotebook(
+    NasHttpClient client,
+    Map<String, int> stats, {
+    required bool full,
+  }) async {
+    final cursor = stats['notebook_seq'];
+    if (cursor == null || _disposed) return;
+    final sent = ref.read(notebookProvider);
+    if (!full && sent.cursor == cursor && sent.pending.isEmpty) return;
+    final reply = await client.postJson(
+      '/api/v1/notebook/sync',
+      sent.request(full: full),
+    );
+    if (_disposed) return;
+    ref.read(notebookProvider.notifier).receive(sent, reply);
+    if (ref.read(notebookProvider).pending.isNotEmpty) _scheduleOutboundPush();
   }
 
   Future<void> _flushOutbound(NasHttpClient client) async {
@@ -835,6 +897,16 @@ class NasSyncNotifier extends Notifier<NasSyncStatus> {
         _dirtyDeletedReviews.isNotEmpty;
 
     if (hasJsonPush) {
+      final sentDeletes = {
+        for (final ids in [
+          _dirtyDeletedPapers,
+          _dirtyDeletedCollections,
+          _dirtyDeletedHighlights,
+          _dirtyDeletedReviews,
+          _dirtyDeletedQa,
+        ])
+          ids: ids.toList(),
+      };
       await client.pushMutations({
         if (papersToPush.isNotEmpty) 'papers': papersToPush,
         if (_dirtyDeletedPapers.isNotEmpty)
@@ -852,21 +924,69 @@ class NasSyncNotifier extends Notifier<NasSyncStatus> {
         if (_dirtyDeletedReviews.isNotEmpty)
           'deleted_reviews': _dirtyDeletedReviews.toList(),
       });
-      _dirtyPapers.clear();
-      _dirtyDeletedPapers.clear();
-      _dirtyCollections.clear();
-      _dirtyDeletedCollections.clear();
-      _dirtyHighlights.clear();
-      _dirtyDeletedHighlights.clear();
-      _dirtyQa.clear();
-      _dirtyDeletedQa.clear();
-      _dirtyReviews.clear();
-      _dirtyDeletedReviews.clear();
+      if (_disposed) return;
+      // A second star, annotation or note edit may have arrived during
+      // the HTTP request. Only acknowledge objects in the sent snapshot.
+      final current = ref.read(libraryProvider);
+      void acknowledge<T>(
+        Set<String> dirty,
+        List<Json> sent,
+        Iterable<T> before,
+        Iterable<T> now,
+        String Function(T) key,
+      ) {
+        if (sent.isEmpty) return;
+        final old = {for (final item in before) key(item): item};
+        final live = {for (final item in now) key(item): item};
+        for (final data in sent) {
+          final id = data.str('id');
+          if (identical(old[id], live[id])) dirty.remove(id);
+        }
+      }
+
+      acknowledge(
+        _dirtyPapers,
+        papersToPush,
+        library.papers.values,
+        current.papers.values,
+        (p) => p.id,
+      );
+      acknowledge(
+        _dirtyCollections,
+        colsToPush,
+        library.collections,
+        current.collections,
+        (c) => c.id,
+      );
+      acknowledge(
+        _dirtyHighlights,
+        hlToPush,
+        library.highlights,
+        current.highlights,
+        (h) => h.id,
+      );
+      acknowledge(
+        _dirtyReviews,
+        revToPush,
+        library.reviews,
+        current.reviews,
+        (r) => r.id,
+      );
+      acknowledge(
+        _dirtyQa,
+        qaToPush,
+        qaAll,
+        ref.read(qaRecordsProvider),
+        (q) => q.id,
+      );
+      for (final e in sentDeletes.entries) {
+        e.key.removeAll(e.value);
+      }
     }
 
     // Stream any newly imported or Lumina-annotated local PDFs up to NAS!
     for (final pid in _pendingPdfUploads.toList()) {
-      final pItem = library.papers[pid];
+      final pItem = ref.read(libraryProvider).papers[pid];
       if (pItem == null || !pItem.hasFile || pItem.file.startsWith('asset:')) {
         _pendingPdfUploads.remove(pid);
         continue;
@@ -884,11 +1004,13 @@ class NasSyncNotifier extends Notifier<NasSyncStatus> {
       );
       final uploadedSha = upRes.str('digest', pItem.digest);
       final uploadedBytes = upRes.integer('bytes', pItem.bytes);
-      ref.read(pdfCacheManagerProvider).recordLocalPdf(
-        paperId: pid,
-        sha256Hex: uploadedSha,
-        bytes: uploadedBytes,
-      );
+      ref
+          .read(pdfCacheManagerProvider)
+          .recordLocalPdf(
+            paperId: pid,
+            sha256Hex: uploadedSha,
+            bytes: uploadedBytes,
+          );
       final txtFile = textCacheFile(store, pid);
       if (await txtFile.exists()) {
         await client.uploadPaperText(pid, await txtFile.readAsString());
@@ -896,6 +1018,65 @@ class NasSyncNotifier extends Notifier<NasSyncStatus> {
       _pendingPdfUploads.remove(pid);
     }
     _persistSyncState();
+  }
+
+  /// Keep newer local changes over an earlier response, including explicit
+  /// deletions. The next debounced push will send them to the server.
+  List<T> _pendingOver<T>(
+    Iterable<T> incoming,
+    Iterable<T> local,
+    Set<String> dirty,
+    Set<String> deleted,
+    String Function(T) id,
+  ) {
+    if (dirty.isEmpty && deleted.isEmpty) return incoming.toList();
+    final result = {
+      for (final value in incoming)
+        if (!deleted.contains(id(value))) id(value): value,
+    };
+    for (final value in local) {
+      if (dirty.contains(id(value))) result[id(value)] = value;
+    }
+    return result.values.toList();
+  }
+
+  void _installRemoteLibrary(Library incoming) {
+    final current = ref.read(libraryProvider);
+    final papers = _pendingOver(
+      incoming.papers.values,
+      current.papers.values,
+      _dirtyPapers,
+      _dirtyDeletedPapers,
+      (p) => p.id,
+    );
+    ref
+        .read(libraryProvider.notifier)
+        .replaceAll(
+          incoming.copyWith(
+            papers: {for (final p in papers) p.id: p},
+            collections: _pendingOver(
+              incoming.collections,
+              current.collections,
+              _dirtyCollections,
+              _dirtyDeletedCollections,
+              (c) => c.id,
+            ),
+            highlights: _pendingOver(
+              incoming.highlights,
+              current.highlights,
+              _dirtyHighlights,
+              _dirtyDeletedHighlights,
+              (h) => h.id,
+            ),
+            reviews: _pendingOver(
+              incoming.reviews,
+              current.reviews,
+              _dirtyReviews,
+              _dirtyDeletedReviews,
+              (r) => r.id,
+            ),
+          ),
+        );
   }
 
   Future<void> _runProgressiveBootstrap(NasHttpClient client) async {
@@ -986,7 +1167,7 @@ class NasSyncNotifier extends Notifier<NasSyncStatus> {
           if (r.demo) r,
       ];
 
-      ref.read(libraryProvider.notifier).replaceAll(
+      _installRemoteLibrary(
         Library(
           papers: {...papers, ...demoPapers},
           collections: [...collections, ...demoCols],
@@ -996,7 +1177,18 @@ class NasSyncNotifier extends Notifier<NasSyncStatus> {
         ),
       );
 
-      ref.read(qaRecordsProvider.notifier).replaceAllFromBootstrap(qaList);
+      ref
+          .read(qaRecordsProvider.notifier)
+          .replaceAllFromBootstrap(
+            _pendingOver(
+              qaList,
+              ref.read(qaRecordsProvider),
+              _dirtyQa,
+              _dirtyDeletedQa,
+              (q) => q.id,
+            ),
+          );
+      _applyingRemote = false;
 
       final backend = ref.read(backendProvider);
       if (backend is LocalBackend) {
@@ -1080,7 +1272,7 @@ class NasSyncNotifier extends Notifier<NasSyncStatus> {
             for (final r in revUp) r.id: r,
           };
 
-          ref.read(libraryProvider.notifier).replaceAll(
+          _installRemoteLibrary(
             current.copyWith(
               papers: nextPapers,
               collections: colMap.values.toList(),
@@ -1091,13 +1283,25 @@ class NasSyncNotifier extends Notifier<NasSyncStatus> {
         }
 
         if (qaUp.isNotEmpty || qaDel.isNotEmpty) {
-          ref.read(qaRecordsProvider.notifier).mergeRemote(qaUp, qaDel);
+          ref
+              .read(qaRecordsProvider.notifier)
+              .mergeRemote(
+                qaUp
+                    .where(
+                      (q) =>
+                          !_dirtyQa.contains(q.id) &&
+                          !_dirtyDeletedQa.contains(q.id),
+                    )
+                    .toList(),
+                qaDel.where((id) => !_dirtyQa.contains(id)).toList(),
+              );
         }
 
         if (historyEntries.isNotEmpty) {
           ref.read(paperHistoryProvider.notifier).mergeRemote(historyEntries);
         }
 
+        _applyingRemote = false;
         if (knowBundle != null) {
           final backend = ref.read(backendProvider);
           if (backend is LocalBackend) {
@@ -1148,18 +1352,22 @@ class NasSyncNotifier extends Notifier<NasSyncStatus> {
 
     _applyingRemote = true;
     try {
-      ref.read(libraryProvider.notifier).syncEmbeddedHighlights(
-        paper.id,
-        embedded,
-        newDigest: meta?.sha256,
-        newBytes: meta?.bytes,
-        replaceExistingEmbedded: true,
-      );
+      ref
+          .read(libraryProvider.notifier)
+          .syncEmbeddedHighlights(
+            paper.id,
+            embedded,
+            newDigest: meta?.sha256,
+            newBytes: meta?.bytes,
+            replaceExistingEmbedded: true,
+          );
       if (meta != null && meta.sha256 != paper.digest) {
-        ref.read(libraryProvider.notifier).editPaper(
-          paper.id,
-          (own) => own.copyWith(digest: meta.sha256, bytes: meta.bytes),
-        );
+        ref
+            .read(libraryProvider.notifier)
+            .editPaper(
+              paper.id,
+              (own) => own.copyWith(digest: meta.sha256, bytes: meta.bytes),
+            );
       }
     } finally {
       _applyingRemote = false;
@@ -1265,10 +1473,7 @@ class NasSyncNotifier extends Notifier<NasSyncStatus> {
           }
         }
       }
-      state = state.copyWith(
-        route: client.activeRoute,
-        remoteStats: statsMap,
-      );
+      state = state.copyWith(route: client.activeRoute, remoteStats: statsMap);
 
       if (_hasOutboundDirty) {
         state = state.copyWith(offlinePullCurrent: '正在先推送本机未同步修改…');
@@ -1276,6 +1481,7 @@ class NasSyncNotifier extends Notifier<NasSyncStatus> {
       }
 
       await _runProgressiveBootstrap(client);
+      await _syncNotebook(client, statsMap, full: true);
       final fullHist = await client.fetchPaperHistory('', limit: 500);
       ref.read(paperHistoryProvider.notifier).mergeRemote(fullHist);
 
@@ -1286,9 +1492,7 @@ class NasSyncNotifier extends Notifier<NasSyncStatus> {
       final library = ref.read(libraryProvider);
       final targets = [
         for (final pItem in library.papers.values)
-          if (!pItem.demo &&
-              pItem.hasFile &&
-              !pItem.file.startsWith('asset:'))
+          if (!pItem.demo && pItem.hasFile && !pItem.file.startsWith('asset:'))
             pItem,
       ]..sort((a, b) => a.id.compareTo(b.id));
 
@@ -1332,8 +1536,7 @@ class NasSyncNotifier extends Notifier<NasSyncStatus> {
           return;
         }
         final totalBytesNow =
-            completedBytes +
-            inflightBytes.values.fold<int>(0, (a, b) => a + b);
+            completedBytes + inflightBytes.values.fold<int>(0, (a, b) => a + b);
         final elapsedMs = sw.elapsedMilliseconds;
         final dtMs = elapsedMs - lastSampleMs;
         if (dtMs >= 220) {
@@ -1355,8 +1558,7 @@ class NasSyncNotifier extends Notifier<NasSyncStatus> {
           offlinePullBytes: totalBytesNow,
           offlinePullBytesPerSec: smoothedBps,
           offlinePullCurrent: currentLabel ?? state.offlinePullCurrent,
-          progressNote:
-              '正在拉取本地离线包：$doneCount / ${targets.length} 篇',
+          progressNote: '正在拉取本地离线包：$doneCount / ${targets.length} 篇',
         );
       }
 
@@ -1420,9 +1622,7 @@ class NasSyncNotifier extends Notifier<NasSyncStatus> {
         }
       }
 
-      await Future.wait([
-        for (var w = 0; w < concurrency; w++) runWorker(),
-      ]);
+      await Future.wait([for (var w = 0; w < concurrency; w++) runWorker()]);
 
       if (_disposed || pullToken != _offlinePullToken) {
         return false;

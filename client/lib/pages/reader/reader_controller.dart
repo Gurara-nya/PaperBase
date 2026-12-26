@@ -110,12 +110,14 @@ class ReaderController extends ChangeNotifier {
   final _clock = StepClock();
   final _marks = <String, _Mark>{};
   final _leaving = <_Mark>[];
-  final _locating = <String>{};
+  final _locating = <String, Object>{};
+  Map<String, Highlight> _wantedMarks = {};
   _Mark? _pointed;
   Timer? _pointedFor;
   final _texts = PageTexts();
   PdfDocument? _document;
-  ({Passage? passage, int? page})? _pending;
+  ({Passage? passage, int? page, void Function()? onMissing})? _pending;
+  int _jumpId = 0;
   var _disposed = false;
 
   /// Null until the document is open.
@@ -137,12 +139,24 @@ class ReaderController extends ChangeNotifier {
       viewer.layout.pageLayouts[page - 1].overlaps(viewer.visibleRect);
 
   void open(PdfDocument document) {
+    if (_document != document) {
+      _locating.clear();
+      _wantedMarks = {};
+      _marks.clear();
+      _leaving.clear();
+    }
     _document = document;
     _texts.open(document);
     notifyListeners();
     if (_pending case final target?) {
       _pending = null;
-      unawaited(jump(passage: target.passage, page: target.page));
+      unawaited(
+        jump(
+          passage: target.passage,
+          page: target.page,
+          onMissing: target.onMissing,
+        ),
+      );
     }
   }
 
@@ -170,7 +184,8 @@ class ReaderController extends ChangeNotifier {
       ..sort((a, b) => (a - page).abs().compareTo((b - page).abs()));
     for (final number in order) {
       final text = await _texts.of(number);
-      if (_disposed || text == null) {
+      if (_disposed || document != _document) return null;
+      if (text == null) {
         continue;
       }
       final range = locateQuote(
@@ -190,22 +205,38 @@ class ReaderController extends ChangeNotifier {
 
   /// Makes the marks on the pages those of [highlights].
   Future<void> syncMarks(List<Highlight> highlights) async {
-    final ids = {for (final entry in highlights) entry.id};
-    for (final id in _marks.keys.toList()) {
-      if (!ids.contains(id)) {
-        _leaving.add(_marks.remove(id)!..leave());
+    final next = {
+      for (final h in highlights)
+        if (h.quote.trim().isNotEmpty) h.id: h,
+    };
+    for (final old in _wantedMarks.values) {
+      final current = next[old.id];
+      if (current == null ||
+          old.page != current.page ||
+          old.at != current.at ||
+          old.quote != current.quote) {
+        _locating.remove(old.id);
+        final removed = _marks.remove(old.id);
+        if (removed != null) _leaving.add(removed..leave());
       }
     }
-    for (final entry in highlights) {
+    _wantedMarks = next;
+    for (final entry in next.values) {
       final color = highlightColors[entry.color % highlightColors.length];
       if (_marks[entry.id] case final mark?) {
         mark.target = color;
-      } else if (_locating.add(entry.id)) {
+      } else if (!_locating.containsKey(entry.id)) {
+        final token = _locating[entry.id] = Object();
         unawaited(
           locate(entry.quote, entry.page, near: entry.at).then((found) {
+            if (_locating[entry.id] != token || _disposed) return;
             _locating.remove(entry.id);
-            if (found != null && !_disposed) {
-              _marks[entry.id] = _Mark(found, color);
+            final wanted = _wantedMarks[entry.id];
+            if (found != null && wanted != null) {
+              _marks[entry.id] = _Mark(
+                found,
+                highlightColors[wanted.color % highlightColors.length],
+              );
               _wake();
             }
           }),
@@ -245,13 +276,14 @@ class ReaderController extends ChangeNotifier {
     int? page,
     void Function()? onMissing,
   }) async {
+    final jumpId = ++_jumpId;
     if (_document == null || !viewer.isReady) {
-      _pending = (passage: passage, page: page);
+      _pending = (passage: passage, page: page, onMissing: onMissing);
       return;
     }
-    if (passage != null) {
-      final found = await locate(passage.quote, passage.page);
-      if (_disposed) {
+    if (passage != null && passage.quote.trim().isNotEmpty) {
+      final found = await locate(passage.quote, passage.page, near: passage.at);
+      if (_disposed || _jumpId != jumpId) {
         return;
       }
       if (found != null) {

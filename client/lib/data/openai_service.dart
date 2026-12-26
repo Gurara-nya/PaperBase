@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../app/version.dart';
 import '../model/model.dart';
 import 'settings.dart';
 import 'system_proxy.dart';
@@ -373,7 +374,7 @@ class OpenAiService {
   HttpClient _buildClient(OpenAiEndpoint endpoint) => HttpClient()
     ..connectionTimeout = connectTimeout
     ..idleTimeout = const Duration(seconds: 15)
-    ..userAgent = 'PaperBase/0.7.0'
+    ..userAgent = 'PaperBase/$kCurrentAppVersion'
     ..findProxy = endpoint.proxyDirective;
 
   /// Newer GPT-5.x / GPT-6.x models support `reasoning_effort: 'none'` for

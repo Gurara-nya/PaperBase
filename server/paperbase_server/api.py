@@ -452,6 +452,18 @@ class PaperBaseRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(HTTPStatus.OK, reply)
             return
 
+        if path == "/api/v1/notebook/sync":
+            payload = self._read_json_body(max_bytes=32 * 1024 * 1024)
+            if payload is None:
+                return
+            try:
+                res = db.sync_notebook(payload, actor=self.device_actor())
+            except ValueError as error:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
+                return
+            self._send_json(HTTPStatus.OK, res)
+            return
+
         if path == "/api/v1/sync/push":
             payload = self._read_json_body(max_bytes=32 * 1024 * 1024)
             if payload is None:

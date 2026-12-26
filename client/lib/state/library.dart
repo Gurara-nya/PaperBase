@@ -16,6 +16,7 @@ import '../data/pdf_source.dart';
 import '../data/settings.dart';
 import '../model/model.dart';
 import 'base.dart';
+import 'notebook.dart';
 import 'work.dart' show knowledgeRevisionProvider;
 
 @immutable
@@ -248,6 +249,14 @@ class LibraryNotifier extends Notifier<Library> {
   /// and what pointed to them. Whatever else changed since then stays.
   void restore(Library before, Iterable<String> ids) {
     final wanted = ids.toSet();
+    ref.read(notebookProvider.notifier).remapSources((s) {
+      final index = s.previousIds.indexWhere(wanted.contains);
+      if (index < 0) return s;
+      return s.copyWith(
+        paperId: s.previousIds[index],
+        previousIds: s.previousIds.sublist(0, index),
+      );
+    });
     final reviews = {for (final entry in state.reviews) entry.id: entry};
     final marks = {
       for (final entry in state.highlights)
@@ -381,6 +390,13 @@ class LibraryNotifier extends Notifier<Library> {
         b.duplicateOf,
       ].firstWhere((id) => id != kept && id != gone, orElse: () => ''),
     );
+    ref
+        .read(notebookProvider.notifier)
+        .remapSources(
+          (s) => s.paperId == gone
+              ? s.copyWith(paperId: kept, previousIds: [...s.previousIds, gone])
+              : s,
+        );
     _set(
       state.copyWith(
         papers: {
@@ -699,6 +715,25 @@ class LibraryNotifier extends Notifier<Library> {
   );
 
   // Highlights
+
+  Highlight bookmark(String paperId, int page) {
+    for (final mark in state.highlights) {
+      if (mark.isBookmark && mark.paperId == paperId && mark.page == page) {
+        return mark;
+      }
+    }
+    final mark = Highlight(
+      id: newId('bookmark'),
+      paperId: paperId,
+      page: page,
+      quote: '',
+      color: 1,
+      createdAt: DateTime.now(),
+      demo: state.papers[paperId]?.demo ?? false,
+    );
+    _set(state.copyWith(highlights: [...state.highlights, mark]));
+    return mark;
+  }
 
   /// Marks a passage. One that is marked already takes the new color instead of
   /// a second mark on top.
@@ -1195,7 +1230,7 @@ final _markTextProvider = Provider.autoDispose((ref) {
   final texts = <String, StringBuffer>{};
   for (final mark in marks) {
     (texts[mark.paperId] ??= StringBuffer())
-      ..writeln(mark.quote.toLowerCase())
+      ..writeln(mark.displayText.toLowerCase())
       ..writeln(mark.note.toLowerCase());
   }
   return texts.map((id, text) => MapEntry(id, '$text'));

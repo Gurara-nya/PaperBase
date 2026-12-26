@@ -21,12 +21,16 @@ class AcademicCitation {
     required this.passage,
     this.paper,
     this.summary = '',
+    this.customLabel,
+    this.customTooltip,
   });
 
   final int index;
   final Passage passage;
   final Paper? paper;
   final String summary;
+  final String? customLabel;
+  final String? customTooltip;
 
   String get shortBadgeLabel {
     if (paper != null) {
@@ -38,6 +42,7 @@ class AcademicCitation {
   String get singlePaperBadgeLabel => '[$index · 第${passage.page}页]';
 
   String get tooltipText {
+    if (customTooltip != null) return customTooltip!;
     final buf = StringBuffer();
     if (paper != null) {
       final year = paper!.year != null ? ' (${paper!.year})' : '';
@@ -48,7 +53,9 @@ class AcademicCitation {
         buf.writeln('第 ${passage.page} 页');
       }
     } else {
-      buf.writeln('第 ${passage.page} 页${passage.section.isEmpty ? "" : " · ${passage.section}"}');
+      buf.writeln(
+        '第 ${passage.page} 页${passage.section.isEmpty ? "" : " · ${passage.section}"}',
+      );
     }
     if (summary.trim().isNotEmpty) {
       buf.writeln('要点：${_clip(summary, 110)}');
@@ -86,11 +93,15 @@ List<int> _expandNumberSpec(String spec, {int maxIndex = 64}) {
     if (trimmed.isEmpty) {
       continue;
     }
-    final rangeMatch = RegExp(r'^(\d{1,2})\s*[\-–—~]\s*(\d{1,2})$').firstMatch(trimmed);
+    final rangeMatch = RegExp(r'^(\d{1,6})\s*[\-–—~]\s*(\d{1,6})$')
+        .firstMatch(trimmed);
     if (rangeMatch != null) {
       final start = int.parse(rangeMatch.group(1)!);
       final end = int.parse(rangeMatch.group(2)!);
-      if (start >= 1 && end >= start && end <= maxIndex && (end - start) <= 12) {
+      if (start >= 1 &&
+          end >= start &&
+          end <= maxIndex &&
+          (end - start) <= 12) {
         for (var i = start; i <= end; i++) {
           result.add(i);
         }
@@ -239,12 +250,7 @@ class _CitationInspectorDialog extends ConsumerWidget {
           FilledButton(
             onPressed: () {
               Navigator.of(context).pop();
-              readPaper(
-                context,
-                ref,
-                paper.id,
-                passage: citation.passage,
-              );
+              readPaper(context, ref, paper.id, passage: citation.passage);
             },
             child: Text('打开 PDF 第 ${citation.passage.page} 页'),
           ),
@@ -463,14 +469,13 @@ class _AcademicMarkdownState extends ConsumerState<AcademicMarkdown> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 8,
-      children: [
-        for (final b in blocks) _buildBlock(context, b, base),
-      ],
+      children: [for (final b in blocks) _buildBlock(context, b, base)],
     );
   }
 
-  static TextStyle _monoOf(BuildContext context) =>
-      AppTextStyle.footnote.of(context).copyWith(
+  static TextStyle _monoOf(BuildContext context) => AppTextStyle.footnote
+      .of(context)
+      .copyWith(
         fontFamily: 'Consolas',
         fontFamilyFallback: const [
           'SF Mono',
@@ -571,9 +576,7 @@ class _AcademicMarkdownState extends ConsumerState<AcademicMarkdown> {
                 Row(
                   children: [
                     Text(
-                      isMath
-                          ? '公式'
-                          : (language.isEmpty ? '代码' : language),
+                      isMath ? '公式' : (language.isEmpty ? '代码' : language),
                       style: AppTextStyle.caption2
                           .of(context)
                           .copyWith(color: scheme.onSurfaceVariant),
@@ -643,9 +646,11 @@ class _AcademicMarkdownState extends ConsumerState<AcademicMarkdown> {
                   for (final r in rows)
                     TableRow(
                       children: [
-                        for (var c = 0;
-                            c < (headers.isNotEmpty ? headers.length : r.length);
-                            c++)
+                        for (
+                          var c = 0;
+                          c < (headers.isNotEmpty ? headers.length : r.length);
+                          c++
+                        )
                           Padding(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 10,
@@ -690,17 +695,13 @@ class _AcademicMarkdownState extends ConsumerState<AcademicMarkdown> {
     r'|(\$([^$\n]+?)\$)'
     r'|(\\\((.+?)\\\))'
     r'|(\[([^\[\]\n]+?)\]\((https?://[^\s\)]+)\))'
-    r'|(\[(\d{1,2}(?:\s*[,，、\-–—~]\s*\d{1,2})*)\])'
+    r'|(\[(\d{1,6}(?:\s*[,，、\-–—~]\s*\d{1,6})*)\])'
     r'|(\[([A-Za-z]{1,3}\d{2,3}[A-Za-z]?)\])'
     r'|((?<!\*)\*([^*\s][^*\n]*?)\*(?!\*))',
     dotAll: true,
   );
 
-  InlineSpan _parseInline(
-    BuildContext context,
-    String text,
-    TextStyle style,
-  ) {
+  InlineSpan _parseInline(BuildContext context, String text, TextStyle style) {
     final scheme = context.colorScheme;
     final children = <InlineSpan>[];
     var cursor = 0;
@@ -734,9 +735,8 @@ class _AcademicMarkdownState extends ConsumerState<AcademicMarkdown> {
                 padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                 child: Text(
                   m.group(6)!,
-                  style: _monoOf(context).copyWith(
-                    fontSize: (style.fontSize ?? 14) * 0.88,
-                  ),
+                  style: _monoOf(context)
+                      .copyWith(fontSize: (style.fontSize ?? 14) * 0.88),
                 ),
               ),
             ),
@@ -775,7 +775,7 @@ class _AcademicMarkdownState extends ConsumerState<AcademicMarkdown> {
         );
       } else if (m.group(15) != null) {
         // Citation bracket: [1], [1, 3], [1-3]
-        final nums = _expandNumberSpec(m.group(15)!);
+        final nums = _expandNumberSpec(m.group(15)!, maxIndex: 999999);
         var matchedAny = false;
         for (final n in nums) {
           final cit = widget.citations[n];
@@ -831,9 +831,11 @@ class _AcademicMarkdownState extends ConsumerState<AcademicMarkdown> {
     AcademicCitation citation,
   ) {
     final scheme = context.colorScheme;
-    final label = widget.namesPaperInBadge
-        ? citation.shortBadgeLabel
-        : citation.singlePaperBadgeLabel;
+    final label =
+        citation.customLabel ??
+        (widget.namesPaperInBadge
+            ? citation.shortBadgeLabel
+            : citation.singlePaperBadgeLabel);
 
     return WidgetSpan(
       alignment: PlaceholderAlignment.middle,
@@ -938,11 +940,7 @@ class _QuoteBlock extends _MdBlock {
 }
 
 class _ListItem {
-  const _ListItem({
-    required this.text,
-    this.indent = 0,
-    this.orderedMarker,
-  });
+  const _ListItem({required this.text, this.indent = 0, this.orderedMarker});
   final String text;
   final int indent;
   final String? orderedMarker;
@@ -976,7 +974,8 @@ List<_MdBlock> _parseBlocks(String raw) {
   var i = 0;
 
   bool isTableDivider(String s) =>
-      RegExp(r'^\s*\|?\s*:?-{2,}:?(?:\s*\|\s*:?-{2,}:?)+\s*\|?\s*$').hasMatch(s);
+      RegExp(r'^\s*\|?\s*:?-{2,}:?(?:\s*\|\s*:?-{2,}:?)+\s*\|?\s*$')
+          .hasMatch(s);
 
   List<String> splitTableRow(String line) {
     var clean = line.trim();
@@ -1005,7 +1004,11 @@ List<_MdBlock> _parseBlocks(String raw) {
       final lang = isMath ? '' : trimmed.substring(3).trim();
       if (isMath && trimmed.length > 4 && trimmed.endsWith(r'$$')) {
         out.add(
-          _CodeBlock('', trimmed.substring(2, trimmed.length - 2).trim(), isMath: true),
+          _CodeBlock(
+            '',
+            trimmed.substring(2, trimmed.length - 2).trim(),
+            isMath: true,
+          ),
         );
         i++;
         continue;
@@ -1283,10 +1286,7 @@ class AcademicCitationCard extends ConsumerWidget {
                   overflow: TextOverflow.ellipsis,
                   style: AppTextStyle.caption1
                       .of(context)
-                      .copyWith(
-                        color: scheme.onSurfaceVariant,
-                        height: 1.42,
-                      ),
+                      .copyWith(color: scheme.onSurfaceVariant, height: 1.42),
                 ),
               if (paper != null && (showPaperHeader || hasPdf))
                 Wrap(

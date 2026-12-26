@@ -22,6 +22,14 @@
    - 内置 11 个 MCP 工具：`audit_library_gaps`（自动盘点未分析或总结过浅的论文）、`list_papers`、`get_paper`、`read_paper_pages`（分段读取各页全文）/`open_passage`、`search_evidence`、`find_similar`、`get_claim`、`save_paper_knowledge`（支持同时更新详实 `summary`、结构化深度 `note`、题录补全与经原文逐字核验的 `items`/`claims`，并通过 SSE 秒级推送至所有设备）、`update_paper_note`/`add_note`、`submit_review`。
    - `server/paperbase_mcp_stdio.py` 提供零依赖 Stdio 桥接，自动读取本地 `PaperBase/library/settings.json` 并在局域网直连与公网 HTTPS 转发间自动选路。
 
+## 独立随记同步（v0.8.0 起）
+
+客户端将随记保存在本地文库的 `notebook.json`。启用 NAS 同步后，客户端根据 `/api/v1/overview` 中的 `stats.notebook_seq` 检测支持情况。遇到旧服务端时，随记和待同步修改保留在本机，原有文库同步仍可使用。
+
+服务端首次启动时会在现有 SQLite 数据库中新增 `notebook` 表。它独立于文献和全文索引，移除文献不会级联删除随记。备份服务端时，请用 SQLite 在线备份接口保存数据库。仅复制旧版的 `library.json` 无法包含这张表。
+
+经过原有令牌认证的 `POST /api/v1/notebook/sync` 接收 `since` 和 `changes`。每项修改包括 `id`、客户端已知的 `base` 版本、本次 `revision` 和 `data`。删除时显式传入 `data: null`。响应包含 `cursor` 和 `entries`，也会返回本次提交涉及的最新版本。重复提交同一版本不会生成新记录。两台设备并发写入同一条随记时，后提交的客户端保留本机副本。公共变更历史只记录操作类型与随记编号。
+
 ## 启动示例
 
 ```bash

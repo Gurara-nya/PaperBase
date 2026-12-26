@@ -105,7 +105,7 @@ class _AmbientState extends ConsumerState<Ambient> {
     if (main && !keys.isShiftPressed && !keys.isAltPressed && !_covered) {
       final index = _digits.indexOf(event.logicalKey);
       if (index >= 0) {
-        ref.read(navProvider.notifier).to(AppTab.values[index]);
+        ref.read(navProvider.notifier).to(AppTab.primary[index]);
         return true;
       }
     }
@@ -163,6 +163,14 @@ class _AmbientState extends ConsumerState<Ambient> {
     ref
       // Kept going by being listened to.
       ..listen(folderWatchProvider, (_, _) {})
+      ..listen(notebookProvider.select((book) => book.conflicts), (
+        before,
+        count,
+      ) {
+        if (count > (before ?? 0)) {
+          showMessage('另一台设备也改了这条笔记，本机的修改已另存为副本', level: BannerLevel.warning);
+        }
+      })
       ..listen(watchNewsProvider, (_, news) {
         if (news != null) {
           showMessage(

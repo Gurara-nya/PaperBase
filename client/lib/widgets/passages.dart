@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app/messages.dart';
 import '../model/model.dart';
+import '../pages/notes/memo_actions.dart';
 import '../state/state.dart';
 import '../ui/ui.dart';
 import 'marks.dart';
@@ -54,6 +55,12 @@ class PassageTile extends ConsumerWidget {
           onPressed: paper == null
               ? null
               : () => readPaper(context, ref, paper.id, passage: passage),
+        ),
+        PopupMenuItem(
+          label: '引用到笔记',
+          glyph: AppGlyphs.compose,
+          onPressed: () =>
+              addToMemo(context, ref, [MemoSource.passage(passage, paper)]),
         ),
         PopupMenuItem(
           label: '复制这句话和出处',

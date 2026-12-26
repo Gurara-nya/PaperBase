@@ -137,6 +137,53 @@ class PaperBaseServerTests(unittest.TestCase):
         conn.close()
         return resp, data
 
+    def test_notebook_sync_preserves_references_and_conflicting_edits(self) -> None:
+        path = "/api/v1/notebook/sync"
+        def exchange(changes, since=0):
+            response, data = self._req("POST", path, body=json.dumps(
+                {"changes": changes, "since": since}).encode())
+            self.assertEqual(response.status, 200)
+            return json.loads(data)
+
+        response, _ = self._req("POST", path, body=b"{}", authed=False)
+        self.assertEqual(response.status, 401)
+        memo = {
+            "id": "memo-1", "title": "试验摘记", "body": "再次检查数据 [1]",
+            "sources": [{"paperId": "p-cfd-01", "page": 2, "at": 8,
+                         "number": 1, "highlightId": "hl-1", "quote": "压降降低了 38.4%"}],
+        }
+        first = {"id": memo["id"], "base": "", "revision": "r-1", "data": memo}
+        created = exchange([first])
+        cursor = created["cursor"]
+        self.assertGreater(cursor, 0)
+        self.assertEqual(self.db.stats()["notebook_seq"], cursor)
+        self.assertEqual(exchange([])["entries"][0]["data"], memo)
+        self.assertEqual(exchange([first], cursor)["cursor"], cursor)
+        self.assertEqual(exchange([], cursor)["entries"], [])
+        second = dict(first, base="r-1", revision="r-2", data=dict(memo, body="复核完毕 [1]"))
+        saved = exchange([second], cursor)
+        stale = exchange([dict(first, base="r-1", revision="r-old", data=None)], cursor)
+        self.assertEqual(saved, stale)
+        self.assertEqual(stale["entries"][0]["data"]["body"], "复核完毕 [1]")
+        self.assertNotIn("复核完毕", json.dumps(self.db.changes_since(cursor), ensure_ascii=False))
+        self.db.close_thread_conn()
+        self.assertEqual(exchange([], cursor), saved)
+        removed = exchange([dict(first, base="r-2", revision="r-3", data=None)], cursor)
+        self.assertIsNone(removed["entries"][0]["data"])
+        self.assertEqual(exchange([first]), removed)
+        restored = exchange([dict(first, base="r-3", revision="r-4")], removed["cursor"])
+        self.assertEqual(restored["entries"][0]["data"], memo)
+
+    def test_invalid_memo_batch_is_atomic(self) -> None:
+        body = json.dumps({"changes": [
+            {"id": "n", "revision": "v1", "data": {"id": "n", "title": "", "body": "abc", "sources": []}},
+            {"id": "bad", "revision": "v1", "data": {"id": "wrong"}},
+        ]}).encode()
+        r, _ = self._req("POST", "/api/v1/notebook/sync", body=body)
+        self.assertEqual(r.status, 400)
+        self.assertEqual(self.db.stats()["notebook_seq"], 0)
+        self.assertEqual(self.db.sync_notebook({}, actor="test")["entries"], [])
+
     def test_ping_and_auth_guard(self) -> None:
         resp, data = self._req("GET", "/api/v1/ping", authed=False)
         self.assertEqual(resp.status, 200)

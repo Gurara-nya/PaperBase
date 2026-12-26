@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../pages/knowledge/knowledge_page.dart';
 import '../pages/library/library_page.dart';
+import '../pages/notes/notes_page.dart';
 import '../pages/overview/overview_page.dart';
 import '../pages/review/review_page.dart';
 import '../pages/tools/tools_page.dart';
@@ -54,7 +55,7 @@ class HomeShell extends ConsumerWidget {
         mobile &&
         !ref.watch(_stackedProvider.select((state) => state.contains(tab)));
     void select(int index) {
-      final next = AppTab.values[index];
+      final next = AppTab.primary[index];
       if (next == tab) {
         // Tapped again, a tab returns to its first page.
         _navigators[tab]!.currentState?.popUntil((route) => route.isFirst);
@@ -125,13 +126,13 @@ class HomeShell extends ConsumerWidget {
                               removeRight: true,
                               child: NavigationDock(
                                 destinations: [
-                                  for (final tab in AppTab.values)
+                                  for (final tab in AppTab.primary)
                                     NavigationDockDestination(
                                       glyph: tab.glyph,
                                       label: tab.label,
                                     ),
                                 ],
-                                selectedIndex: tab.index,
+                                selectedIndex: tab.primaryIndex,
                                 onSelected: select,
                               ),
                             ),
@@ -174,10 +175,10 @@ class _Sidebar extends ConsumerWidget {
         removeRight: true,
         child: NavigationSidebar(
           destinations: [
-            for (final tab in AppTab.values)
+            for (final tab in AppTab.primary)
               SidebarDestination(glyph: tab.glyph, label: tab.label),
           ],
-          selectedIndex: tab.index,
+          selectedIndex: tab.primaryIndex,
           expanded: canExpand && expanded,
           onSelected: onSelected,
           onToggle: canExpand
@@ -227,6 +228,7 @@ class _TabPageState extends ConsumerState<_TabPage> {
     AppTab.overview => const OverviewPage(),
     AppTab.library => const LibraryPage(),
     AppTab.knowledge => const KnowledgePage(),
+    AppTab.notes => const NotesPage(),
     AppTab.review => const ReviewPage(),
     AppTab.tools => const ToolsPage(),
   };

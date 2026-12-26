@@ -6,6 +6,7 @@ import 'package:collection/collection.dart';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
+import '../app/version.dart';
 import '../model/model.dart';
 import '../state/library.dart' show Library;
 import 'agent_view.dart';
@@ -308,7 +309,7 @@ class PaperMcpServer {
           'capabilities': {
             'tools': {'listChanged': false},
           },
-          'serverInfo': {'name': 'paperbase', 'version': '0.2.0'},
+          'serverInfo': {'name': 'paperbase', 'version': kCurrentAppVersion},
           'instructions':
               '本地论文知识库位于 ${store.root.path}（详细文件说明见 ${AgentWorkspace.agentsGuideFile(store).path}，'
               '实时文件清单见 ${AgentWorkspace.manifestFile(store).path}）。'

@@ -14,6 +14,8 @@ import '../../widgets/empty.dart';
 import '../../widgets/open.dart';
 import '../../widgets/paper_actions.dart';
 import '../../widgets/passages.dart';
+import '../notes/memo_actions.dart';
+import '../notes/polish_sheet.dart';
 import '../reader/reader_chat.dart';
 import '../tools/agent_page.dart' show PendingNoteCard;
 
@@ -32,7 +34,9 @@ String notesMarkdown(
     '## 批注',
     for (final entry in highlights) ...[
       '',
-      '> ${entry.quote}（第 ${entry.page} 页）',
+      entry.isBookmark
+          ? '- ${entry.displayText}'
+          : '> ${entry.quote}（第 ${entry.page} 页）',
       if (entry.note.isNotEmpty) ...['', entry.note],
     ],
   ],
@@ -63,10 +67,31 @@ class PaperNotes extends ConsumerStatefulWidget {
 class _PaperNotesState extends ConsumerState<PaperNotes> {
   bool _previewNoteMarkdown = false;
 
+  Future<void> _polish(Paper paper) async {
+    final text = await polishNote(context, ref, paper.note);
+    if (!mounted || text == null) return;
+    if (ref.read(paperProvider(paper.id))?.note != paper.note) {
+      showMessage('笔记已有新修改，没有替换正文');
+      return;
+    }
+    final library = ref.read(libraryProvider.notifier);
+    library.editPaper(paper.id, (p) => p.copyWith(note: text));
+    showMessage(
+      '已采用润色建议，点此撤销',
+      onTap: () {
+        library.editPaper(
+          paper.id,
+          (p) => p.note == text ? p.copyWith(note: paper.note) : p,
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final paper = widget.paper;
     final highlights = ref.watch(highlightsProvider(paper.id));
+    final linked = ref.watch(linkedMemosProvider(paper.id));
     final qaRecords = ref.watch(paperQaProvider(paper.id));
     final history = ref.watch(historyForPaperProvider(paper.id));
     final knownPapers = ref.watch(libraryProvider.select((s) => s.papers));
@@ -110,8 +135,13 @@ class _PaperNotesState extends ConsumerState<PaperNotes> {
                 qaRecords.isNotEmpty,
             child: Row(
               mainAxisSize: MainAxisSize.min,
-              spacing: 12,
+              spacing: 2,
               children: [
+                if (paper.note.trim().isNotEmpty)
+                  TextAction(
+                    'AI 润色',
+                    onPressed: () => unawaited(_polish(paper)),
+                  ),
                 if (paper.note.trim().isNotEmpty)
                   TextAction(
                     _previewNoteMarkdown ? '编辑笔记' : '排版预览',
@@ -120,7 +150,7 @@ class _PaperNotesState extends ConsumerState<PaperNotes> {
                     ),
                   ),
                 TextAction(
-                  '复制 Markdown',
+                  '复制',
                   onPressed: () => unawaited(
                     copyText(
                       notesMarkdown(paper, highlights, qaRecords),
@@ -141,6 +171,46 @@ class _PaperNotesState extends ConsumerState<PaperNotes> {
                   ),
                 )
               : NoteField(key: ValueKey(paper.id), paper: paper),
+        ),
+        Stretch(
+          key: const ValueKey('linked'),
+          title: linked.isEmpty ? '关联随记' : '关联随记 · ${linked.length}',
+          trailing: TextAction(
+            '引用到笔记',
+            onPressed: () =>
+                unawaited(addToMemo(context, ref, [MemoSource.paper(paper)])),
+          ),
+          child: MotionColumn(
+            gap: 8,
+            children: [
+              for (final memo in linked)
+                Block(
+                  key: ValueKey(memo.id),
+                  onPressed: () => openMemo(context, memo),
+                  child: Row(
+                    spacing: 10,
+                    children: [
+                      GlyphIcon(
+                        PaperGlyphs.note,
+                        size: 17,
+                        color: context.colorScheme.primary,
+                      ),
+                      Expanded(
+                        child: ChangingText(
+                          memo.displayTitle,
+                          maxLines: 2,
+                          style: AppTextStyle.subheadline.of(
+                            context,
+                            emphasized: true,
+                          ),
+                        ),
+                      ),
+                      const GlyphIcon(AppGlyphs.chevronForward, size: 15),
+                    ],
+                  ),
+                ),
+            ],
+          ),
         ),
         Stretch(
           key: const ValueKey('highlights'),
@@ -291,6 +361,16 @@ class HighlightTile extends ConsumerWidget {
 
     List<PopupMenuItem> menu() => [
       PopupMenuItem(
+        label: '引用到笔记',
+        glyph: AppGlyphs.compose,
+        onPressed: () => addToMemo(context, ref, [
+          MemoSource.highlight(
+            highlight,
+            ref.read(paperProvider(highlight.paperId)),
+          ),
+        ]),
+      ),
+      PopupMenuItem(
         label: highlight.note.isEmpty ? '写批注…' : '修改批注…',
         glyph: AppGlyphs.edit,
         onPressed: () => unawaited(annotate()),
@@ -310,11 +390,12 @@ class HighlightTile extends ConsumerWidget {
             ),
         ],
       ),
-      PopupMenuItem(
-        label: '复制原句',
-        glyph: AppGlyphs.copy,
-        onPressed: () => unawaited(copyText(highlight.quote)),
-      ),
+      if (highlight.quote.isNotEmpty)
+        PopupMenuItem(
+          label: '复制原句',
+          glyph: AppGlyphs.copy,
+          onPressed: () => unawaited(copyText(highlight.quote)),
+        ),
       PopupMenuItem(
         label: '删除',
         glyph: AppGlyphs.delete,
@@ -332,11 +413,7 @@ class HighlightTile extends ConsumerWidget {
           context,
           ref,
           highlight.paperId,
-          passage: Passage(
-            paperId: highlight.paperId,
-            quote: highlight.quote,
-            page: highlight.page,
-          ),
+          passage: highlight.passage,
         ),
         child: Stack(
           children: [
@@ -351,7 +428,7 @@ class HighlightTile extends ConsumerWidget {
                       spacing: 5,
                       children: [
                         Text(
-                          highlight.quote,
+                          highlight.displayText,
                           maxLines: 5,
                           overflow: TextOverflow.ellipsis,
                           style: AppTextStyle.footnote.of(context),
@@ -424,11 +501,7 @@ class _QaRecordTile extends ConsumerWidget {
     final knownPapers = ref.watch(libraryProvider.select((s) => s.papers));
     final citations = <int, AcademicCitation>{
       for (final (idx, p) in record.passages.indexed)
-        idx + 1: AcademicCitation(
-          index: idx + 1,
-          passage: p,
-          paper: paper,
-        ),
+        idx + 1: AcademicCitation(index: idx + 1, passage: p, paper: paper),
     };
     final citedSet = extractCitedIndices(
       record.answer,
@@ -438,9 +511,8 @@ class _QaRecordTile extends ConsumerWidget {
       PopupMenuItem(
         label: '复制问答',
         glyph: AppGlyphs.copy,
-        onPressed: () => unawaited(
-          copyText('Q: ${record.question}\n\nA: ${record.answer}'),
-        ),
+        onPressed: () =>
+            unawaited(copyText('Q: ${record.question}\n\nA: ${record.answer}')),
       ),
       PopupMenuItem(
         label: '删除',

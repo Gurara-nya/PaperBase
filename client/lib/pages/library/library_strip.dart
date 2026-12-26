@@ -11,6 +11,7 @@ import '../../ui/ui.dart';
 import '../../widgets/chip_strip.dart';
 import '../../widgets/count_chip.dart';
 import '../../widgets/paper_actions.dart';
+import 'compare_page.dart';
 
 /// Views and collections as one row of chips on a plate under the app bar.
 class LibraryStrip extends ConsumerWidget {
@@ -148,6 +149,19 @@ class _CollectionChip extends ConsumerWidget {
     final notifier = ref.read(libraryProvider.notifier);
     return ContextMenuRegion(
       menuBuilder: (context) => [
+        if (count >= 2)
+          PopupMenuItem(
+            label: '对比合集中的文献',
+            glyph: PaperGlyphs.balance,
+            onPressed: () => openComparison(
+              context,
+              ref
+                  .read(matchingPapersProvider)
+                  .where(ref.read(filterProvider).view.holds)
+                  .where((p) => p.collections.contains(collection.id))
+                  .map((p) => p.id),
+            ),
+          ),
         PopupMenuItem(
           label: '重命名…',
           glyph: AppGlyphs.edit,

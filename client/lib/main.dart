@@ -61,6 +61,7 @@ Future<void> main(List<String> arguments) async {
       null => const AppSettings(),
     };
     final saved = await store.read('library');
+    final notebook = await store.read(notebookFile);
     final pendingJson = await store.read('index/pending_notes');
     final pendingNotes = pendingJson == null
         ? const <PendingNote>[]
@@ -108,44 +109,48 @@ Future<void> main(List<String> arguments) async {
           unawaited(container.read(nasSyncProvider.notifier).syncNow());
         }
       },
-      onExternalSync: ({
-        learned = const [],
-        markedReady = const [],
-        highlights = const [],
-        reviews = const [],
-        notes = const [],
-      }) {
-        final lib = container.read(libraryProvider.notifier);
-        if (learned.isNotEmpty) {
-          lib.learn(learned);
-        }
-        if (markedReady.isNotEmpty) {
-          lib.editPapers(
-            markedReady,
-            (own) => own.copyWith(state: IndexState.ready, stateNote: ''),
-          );
-        }
-        if (highlights.isNotEmpty) {
-          final byPaper = <String, List<Highlight>>{};
-          for (final h in highlights) {
-            byPaper.putIfAbsent(h.paperId, () => []).add(h);
-          }
-          for (final entry in byPaper.entries) {
-            lib.syncEmbeddedHighlights(entry.key, entry.value);
-          }
-        }
-        for (final task in reviews) {
-          lib.putReview(task);
-        }
-        for (final note in notes) {
-          container.read(pendingNotesProvider.notifier).add(note);
-        }
-      },
+      onExternalSync:
+          ({
+            learned = const [],
+            markedReady = const [],
+            highlights = const [],
+            reviews = const [],
+            notes = const [],
+          }) {
+            final lib = container.read(libraryProvider.notifier);
+            if (learned.isNotEmpty) {
+              lib.learn(learned);
+            }
+            if (markedReady.isNotEmpty) {
+              lib.editPapers(
+                markedReady,
+                (own) => own.copyWith(state: IndexState.ready, stateNote: ''),
+              );
+            }
+            if (highlights.isNotEmpty) {
+              final byPaper = <String, List<Highlight>>{};
+              for (final h in highlights) {
+                byPaper.putIfAbsent(h.paperId, () => []).add(h);
+              }
+              for (final entry in byPaper.entries) {
+                lib.syncEmbeddedHighlights(entry.key, entry.value);
+              }
+            }
+            for (final task in reviews) {
+              lib.putReview(task);
+            }
+            for (final note in notes) {
+              container.read(pendingNotesProvider.notifier).add(note);
+            }
+          },
     );
 
     container = ProviderContainer(
       overrides: [
         storeProvider.overrideWithValue(store),
+        savedNotebookProvider.overrideWithValue(
+          notebook == null ? const Notebook() : Notebook.fromJson(notebook),
+        ),
         backendProvider.overrideWithValue(backend),
         secretStoreProvider.overrideWithValue(secretStore),
         savedAiApiKeyProvider.overrideWithValue(savedAiKey),
@@ -178,7 +183,9 @@ Future<void> main(List<String> arguments) async {
     unawaited(container.read(nasSyncProvider.notifier).initializeAndStart());
     Future<void>.delayed(const Duration(seconds: 4), () {
       unawaited(
-        container.read(appUpdaterProvider.notifier).checkForUpdates(silent: true),
+        container
+            .read(appUpdaterProvider.notifier)
+            .checkForUpdates(silent: true),
       );
     });
 
@@ -309,9 +316,11 @@ Future<void> _reconcileRestoredReadyPapers(
     }
   }
   if (missingIndex.isNotEmpty) {
-    container.read(libraryProvider.notifier).editPapers(
-      missingIndex,
-      (own) => own.copyWith(state: IndexState.waiting),
-    );
+    container
+        .read(libraryProvider.notifier)
+        .editPapers(
+          missingIndex,
+          (own) => own.copyWith(state: IndexState.waiting),
+        );
   }
 }

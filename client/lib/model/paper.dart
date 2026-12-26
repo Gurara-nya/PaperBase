@@ -466,6 +466,12 @@ class Highlight {
   final DateTime createdAt;
   final bool demo;
 
+  /// A page-only bookmark uses the same durable mark record, with no fake
+  /// quotation. Earlier servers already preserve IDs and allow empty quotes.
+  bool get isBookmark => quote.isEmpty && id.startsWith('bookmark-');
+
+  String get displayText => isBookmark ? '书签 · 第 $page 页' : quote;
+
   Highlight copyWith({
     int? page,
     String? quote,

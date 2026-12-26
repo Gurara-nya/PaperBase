@@ -13,6 +13,15 @@ class MarkAction {
   final Glyph glyph;
   final String label;
   final VoidCallback onPressed;
+
+  String get shortLabel => switch (label) {
+    '写批注' => '批注',
+    '引用到笔记' => '笔记',
+    '就这段提问' => '提问',
+    '到知识库里查' => '查证',
+    '删除划线' => '删除',
+    _ => label,
+  };
 }
 
 /// Colors and actions over a stretch of text.
@@ -35,62 +44,112 @@ class MarkBar extends StatelessWidget {
     return Plate(
       radius: 22,
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (final (index, color) in highlightColors.indexed)
-            Tooltip(
-              message: '${highlightNames[index]}色划线',
-              child: PressSurface(
-                fill: Colors.transparent,
-                shape: AppShape.circle,
-                onPressed: () => onColor(index),
-                child: SizedBox.square(
-                  dimension: 34,
-                  child: Center(
-                    child: SpringBuilder(
-                      value: selected == index ? 1 : 0,
-                      spring: Springs.lively,
-                      builder: (context, value, _) => Container(
-                        width: 18 + 4 * value,
-                        height: 18 + 4 * value,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: color,
-                          border: Border.all(
-                            width: 2.5 * value.clamp(0, 1),
-                            color: colorScheme.onSurface.withValues(
-                              alpha: value.clamp(0, 1),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: highlightColors.length * 34.0 + 6 + actions.length * 36.0,
+        ),
+        child: MotionWrap(
+          isCentered: true,
+          spacing: 6,
+          runSpacing: 4,
+          children: [
+            Row(
+              key: const ValueKey('colors'),
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final (index, color) in highlightColors.indexed)
+                  Tooltip(
+                    message: '${highlightNames[index]}色划线',
+                    child: PressSurface(
+                      fill: Colors.transparent,
+                      shape: AppShape.circle,
+                      onPressed: () => onColor(index),
+                      child: SizedBox.square(
+                        dimension: 34,
+                        child: Center(
+                          child: SpringBuilder(
+                            value: selected == index ? 1 : 0,
+                            spring: Springs.lively,
+                            builder: (context, value, _) => Container(
+                              width: 18 + 4 * value,
+                              height: 18 + 4 * value,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: color,
+                                border: Border.all(
+                                  width: 2.5 * value.clamp(0, 1),
+                                  color: colorScheme.onSurface.withValues(
+                                    alpha: value.clamp(0, 1),
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
-              ),
+              ],
             ),
-          const SizedBox(width: 6),
-          for (final action in actions)
-            Tooltip(
-              message: action.label,
-              child: PressSurface(
-                fill: Colors.transparent,
-                shape: AppShape.all(14),
-                onPressed: action.onPressed,
-                child: SizedBox.square(
-                  dimension: 36,
-                  child: Center(
-                    child: GlyphIcon(
-                      action.glyph,
-                      size: 19,
-                      color: colorScheme.onSurface,
+            Wrap(
+              key: const ValueKey('actions'),
+              alignment: WrapAlignment.center,
+              children: [
+                for (final action in actions)
+                  Tooltip(
+                    message: action.label,
+                    child: PressSurface(
+                      fill: Colors.transparent,
+                      shape: AppShape.all(14),
+                      onPressed: action.onPressed,
+                      child: SizedBox(
+                        width: 36,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            SizedBox(
+                              height: 30,
+                              child: Center(
+                                child: GlyphIcon(
+                                  action.glyph,
+                                  size: 19,
+                                  color: action.glyph == AppGlyphs.compose
+                                      ? colorScheme.primary
+                                      : colorScheme.onSurface,
+                                ),
+                              ),
+                            ),
+                            SpringReveal(
+                              visible: context.isMobileView,
+                              alignment: Alignment.center,
+                              child: SizedBox(
+                                height: 15,
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    action.shortLabel,
+                                    style: AppTextStyle.caption2
+                                        .of(context)
+                                        .copyWith(
+                                          color:
+                                              action.glyph == AppGlyphs.compose
+                                              ? colorScheme.primary
+                                              : colorScheme.onSurfaceVariant,
+                                        ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
-                ),
-              ),
+              ],
             ),
-        ],
+          ],
+        ),
       ),
     );
   }

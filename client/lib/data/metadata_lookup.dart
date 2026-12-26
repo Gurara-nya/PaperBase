@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../app/version.dart';
 import '../model/model.dart';
 import 'backend.dart';
 
@@ -17,7 +18,7 @@ class MetadataLookup {
   const MetadataLookup({HttpFetch? fetch}) : _fetch = fetch ?? _defaultFetch;
 
   static const _userAgent =
-      'PaperBase/0.1.0 (https://github.com/Gurara-nya/PaperBase)';
+      'PaperBase/$kCurrentAppVersion (https://github.com/Gurara-nya/PaperBase)';
   static const _timeout = Duration(seconds: 12);
 
   final HttpFetch _fetch;

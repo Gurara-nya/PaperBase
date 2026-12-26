@@ -6,10 +6,15 @@ enum AppTab {
   overview('概览', AppGlyphs.dashboard),
   library('文库', PaperGlyphs.library),
   knowledge('知识', PaperGlyphs.graph),
-  review('审阅', PaperGlyphs.review),
-  tools('工具', AppGlyphs.tools);
+  notes('笔记', PaperGlyphs.note),
+  tools('工具', AppGlyphs.tools),
+  review('审阅', PaperGlyphs.review);
 
   const AppTab(this.label, this.glyph);
+
+  /// Keep review routes and stored reports available while the entry is hidden.
+  static const primary = [overview, library, knowledge, notes, tools];
+  int get primaryIndex => this == review ? notes.index : index;
 
   final String label;
   final Glyph glyph;
