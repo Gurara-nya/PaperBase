@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/import_flow.dart';
+import '../../data/identifiers.dart';
 import '../../data/importer.dart';
 import '../../data/settings.dart';
 import '../../model/model.dart';
@@ -174,17 +175,26 @@ class _LibraryState extends ConsumerState<_Library> {
     );
     final filter = ref.watch(filterProvider);
     final isList = layout == LibraryLayout.list;
+    final filterAction = IconButtonData(
+      glyph: AppGlyphs.filter,
+      tooltip: '筛选',
+      isSelected: filter.extra > 0,
+      onPressed: () => showFilterSheet(context),
+    );
     void set(AppSettings Function(AppSettings) edit) =>
         ref.read(settingsProvider.notifier).change(edit);
     return Scaffold(
       title: '文库',
       searchState: AppBarSearchState(
+        query: filter.query.isEmpty ? null : filter.query,
+        hintText: '标题、作者、编号、DOI 或笔记',
         onSearch: (query) => ref
             .read(filterProvider.notifier)
             .change((state) => state.copyWith(query: query)),
         // On to the finds, which the arrow keys go through.
         onSubmit: ({required back}) => _focus.requestFocus(),
       ),
+      searchActions: [filterAction],
       iconActions: [
         IconButtonData(
           glyph: AppGlyphs.sort,
@@ -198,7 +208,11 @@ class _LibraryState extends ConsumerState<_Library> {
                 onPressed: () => set((state) => state.copyWith(sort: item)),
               ),
             PopupMenuItem(
-              label: ascending ? '改为从新到旧' : '改为从旧到新',
+              label: switch (sort) {
+                LibrarySort.title ||
+                LibrarySort.author => ascending ? '改为按字母正序' : '改为按字母倒序',
+                _ => ascending ? '改为从新到旧' : '改为从旧到新',
+              },
               glyph: AppGlyphs.swap,
               section: const PopupMenuSection(),
               onPressed: () => set(
@@ -207,12 +221,7 @@ class _LibraryState extends ConsumerState<_Library> {
             ),
           ],
         ),
-        IconButtonData(
-          glyph: AppGlyphs.filter,
-          tooltip: '筛选',
-          isSelected: filter.extra > 0,
-          onPressed: () => showFilterSheet(context),
-        ),
+        filterAction,
         IconButtonData(
           glyph: isList ? PaperGlyphs.grid : PaperGlyphs.list,
           tooltip: isList ? '封面网格' : '列表',
@@ -273,6 +282,9 @@ class _LibraryState extends ConsumerState<_Library> {
       libraryProvider.select((state) => state.works.isNotEmpty),
     );
     final empty = papers.isEmpty;
+    final identifier = empty && !filter.narrowed
+        ? PaperIdentifier.parse(filter.query)
+        : null;
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -282,19 +294,45 @@ class _LibraryState extends ConsumerState<_Library> {
           scale: 0.96,
           child: !empty
               ? null
-              : any
+              : any || filter.query.isNotEmpty
               ? EmptyState(
                   clearsBar: true,
                   glyph: AppGlyphs.search,
                   title: '没有符合条件的论文',
-                  detail: filter.query.isEmpty
-                      ? '换一个视图，或放宽筛选条件'
-                      : '标题、作者、标签、笔记和批注里都没有“${filter.query}”',
+                  detail: filter.narrowed
+                      ? filter.query.isEmpty
+                            ? '换一个视图，或放宽筛选条件'
+                            : '可以放宽筛选条件，保留当前搜索词'
+                      : identifier != null
+                      ? '库中没有这个编号，可以先添加题录，稍后再补 PDF'
+                      : '换个关键词，或粘贴 DOI、arXiv 链接查找',
                   action: TonalButton(
-                    onPressed: () => ref
-                        .read(filterProvider.notifier)
-                        .change((state) => LibraryFilter(query: state.query)),
-                    label: '清除筛选',
+                    onPressed: () {
+                      if (filter.narrowed) {
+                        ref
+                            .read(filterProvider.notifier)
+                            .change(
+                              (state) => LibraryFilter(query: state.query),
+                            );
+                      } else if (identifier != null) {
+                        unawaited(
+                          importIdentifier(
+                            context,
+                            ref,
+                            initial: identifier.value,
+                          ),
+                        );
+                      } else {
+                        context
+                            .findAncestorStateOfType<ScaffoldState>()
+                            ?.handleExitSearching();
+                      }
+                    },
+                    label: filter.narrowed
+                        ? '清除筛选'
+                        : identifier != null
+                        ? '按编号添加…'
+                        : '清除搜索',
                   ),
                 )
               : EmptyState(
@@ -429,8 +467,12 @@ class _BatchBar extends ConsumerWidget {
         mainAxisSize: MainAxisSize.min,
         spacing: 2,
         children: [
-          RollingText('已选 ${ids.length} 篇', style: style.toTabular),
-          const SizedBox(width: 10),
+          Flexible(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: RollingText('已选 ${ids.length} 篇', style: style.toTabular),
+            ),
+          ),
           IconButton(
             tooltip: '标为已读',
             onPressed: () => setReading(ref, ids, ReadState.read),

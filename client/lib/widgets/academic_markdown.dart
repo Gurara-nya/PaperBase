@@ -1240,7 +1240,7 @@ class AcademicCitationCard extends ConsumerWidget {
                                     paper.authorLine,
                                   if (paper.year != null) '${paper.year}',
                                   if (paper.venue.isNotEmpty) paper.venue,
-                                  '第 ${citation.passage.page} 页',
+                                  if (!hasPdf) '第 ${citation.passage.page} 页',
                                   if (citation.passage.section.isNotEmpty)
                                     citation.passage.section,
                                 ].join(' · '),
@@ -1265,21 +1265,6 @@ class AcademicCitationCard extends ConsumerWidget {
                             ),
                           ),
                   ),
-                  if (showPaperHeader && paper != null)
-                    TextAction(
-                      '文献详情',
-                      onPressed: () => showPaper(context, ref, paper.id),
-                    ),
-                  if (hasPdf && paper != null)
-                    TextAction(
-                      '看第${citation.passage.page}页',
-                      onPressed: () => readPaper(
-                        context,
-                        ref,
-                        paper.id,
-                        passage: citation.passage,
-                      ),
-                    ),
                 ],
               ),
               if (citation.summary.trim().isNotEmpty)
@@ -1302,6 +1287,28 @@ class AcademicCitationCard extends ConsumerWidget {
                         color: scheme.onSurfaceVariant,
                         height: 1.42,
                       ),
+                ),
+              if (paper != null && (showPaperHeader || hasPdf))
+                Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 4,
+                  children: [
+                    if (showPaperHeader)
+                      TextAction(
+                        '文献详情',
+                        onPressed: () => showPaper(context, ref, paper.id),
+                      ),
+                    if (hasPdf)
+                      TextAction(
+                        '看第 ${citation.passage.page} 页',
+                        onPressed: () => readPaper(
+                          context,
+                          ref,
+                          paper.id,
+                          passage: citation.passage,
+                        ),
+                      ),
+                  ],
                 ),
             ],
           ),

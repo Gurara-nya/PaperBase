@@ -21,7 +21,12 @@ part 'scaffold_search_motion.dart';
 part 'scaffold_search.dart';
 
 class AppBarSearchState {
-  const AppBarSearchState({required this.onSearch, this.onSubmit, this.query});
+  const AppBarSearchState({
+    required this.onSearch,
+    this.onSubmit,
+    this.query,
+    this.hintText,
+  });
 
   final ValueChanged<String> onSearch;
 
@@ -29,9 +34,14 @@ class AppBarSearchState {
   /// Without this Enter only leaves the field.
   final void Function({required bool back})? onSubmit;
   final String? query;
+  final String? hintText;
 
-  AppBarSearchState withQuery(String? query) =>
-      AppBarSearchState(onSearch: onSearch, onSubmit: onSubmit, query: query);
+  AppBarSearchState withQuery(String? query) => AppBarSearchState(
+    onSearch: onSearch,
+    onSubmit: onSubmit,
+    query: query,
+    hintText: hintText,
+  );
 }
 
 class ScaffoldKeyword {
@@ -378,6 +388,14 @@ class ScaffoldState extends State<Scaffold> with TickerProviderStateMixin {
   void didUpdateWidget(Scaffold oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.searchState != widget.searchState) {
+      // A kept-alive library can be opened from a different tab with its
+      // filter reset. Don't leave a search on screen that no longer applies.
+      if (oldWidget.searchState?.query != null &&
+          widget.searchState?.query == null &&
+          _isSearch &&
+          _textController.text.isNotEmpty) {
+        _textController.clear();
+      }
       final query = _appBarState.value?.query;
       _appBarState.value = widget.searchState?.withQuery(query);
       if (widget.searchState == null) {
@@ -699,6 +717,7 @@ class ScaffoldState extends State<Scaffold> with TickerProviderStateMixin {
         data: ButtonTheme.of(context),
         child: SearchField(
           autofocus: true,
+          hintText: widget.searchState?.hintText,
           controller: _textController,
           focusNode: _searchFocusNode,
           onChanged: (value) => _appBarState.value?.onSearch(value),

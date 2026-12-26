@@ -32,6 +32,8 @@ class StarGlyph extends StatelessWidget {
 
 /// A small round-ended label. Its color says a state, never a category.
 class Pill extends StatelessWidget {
+  static const height = 22.0;
+
   const Pill({
     super.key,
     required this.label,
@@ -53,7 +55,7 @@ class Pill extends StatelessWidget {
     final ink = foreground ?? colorScheme.onSurfaceVariant;
     return AnimatedContainer(
       duration: context.motionDuration(midDuration),
-      height: 22 * MediaQuery.textScalerOf(context).scale(1),
+      height: height * MediaQuery.textScalerOf(context).scale(1),
       padding: const EdgeInsets.symmetric(horizontal: 9),
       decoration: ShapeDecoration(
         color: fill ?? SurfaceLevel.block.colorOf(colorScheme),

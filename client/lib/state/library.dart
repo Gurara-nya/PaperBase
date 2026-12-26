@@ -9,6 +9,7 @@ import 'package:path/path.dart' as p;
 
 import '../data/backend.dart';
 import '../data/demo_backend.dart';
+import '../data/identifiers.dart';
 import '../data/importer.dart';
 import '../data/lumina_bridge.dart' show luminaHighlightPrefix;
 import '../data/pdf_source.dart';
@@ -840,7 +841,8 @@ class LibraryNotifier extends Notifier<Library> {
       }
     }
     final updatedPapers =
-        newDigest != null && (paper.digest != newDigest || paper.bytes != newBytes)
+        newDigest != null &&
+            (paper.digest != newDigest || paper.bytes != newBytes)
         ? {
             ...state.papers,
             paperId: paper.copyWith(
@@ -1068,6 +1070,21 @@ const _unplaced = 1 << 30;
 
 // Browsing
 
+enum PdfFilter {
+  any('不限'),
+  available('有 PDF'),
+  missing('待补 PDF');
+
+  const PdfFilter(this.label);
+  final String label;
+
+  bool holds(Paper paper) => switch (this) {
+    any => true,
+    available => paper.hasFile,
+    missing => !paper.hasFile,
+  };
+}
+
 enum SmartView {
   all('全部'),
   starred('星标'),
@@ -1102,6 +1119,8 @@ class LibraryFilter {
     this.fromYear,
     this.toYear,
     this.withHighlights = false,
+    this.withNotes = false,
+    this.pdf = PdfFilter.any,
   });
 
   final String query;
@@ -1112,13 +1131,22 @@ class LibraryFilter {
   final int? fromYear;
   final int? toYear;
   final bool withHighlights;
+  final bool withNotes;
+  final PdfFilter pdf;
 
   /// How many conditions are set in the filter sheet.
   int get extra =>
       tags.length +
       kinds.length +
       (fromYear != null || toYear != null ? 1 : 0) +
-      (withHighlights ? 1 : 0);
+      (withHighlights ? 1 : 0) +
+      (withNotes ? 1 : 0) +
+      (pdf != PdfFilter.any ? 1 : 0);
+
+  bool get narrowed => extra > 0 || view != SmartView.all || collection != null;
+
+  LibraryFilter get withoutExtras =>
+      LibraryFilter(query: query, view: view, collection: collection);
 
   LibraryFilter copyWith({
     String? query,
@@ -1129,6 +1157,8 @@ class LibraryFilter {
     int? Function()? fromYear,
     int? Function()? toYear,
     bool? withHighlights,
+    bool? withNotes,
+    PdfFilter? pdf,
   }) => LibraryFilter(
     query: query ?? this.query,
     view: view ?? this.view,
@@ -1138,6 +1168,8 @@ class LibraryFilter {
     fromYear: fromYear == null ? this.fromYear : fromYear(),
     toYear: toYear == null ? this.toYear : toYear(),
     withHighlights: withHighlights ?? this.withHighlights,
+    withNotes: withNotes ?? this.withNotes,
+    pdf: pdf ?? this.pdf,
   );
 }
 
@@ -1169,26 +1201,41 @@ final _markTextProvider = Provider.autoDispose((ref) {
   return texts.map((id, text) => MapEntry(id, '$text'));
 });
 
-/// The papers in view, in order.
-final visiblePapersProvider = Provider<List<Paper>>((ref) {
+/// Candidates for the view and collection counts. Search and filter once,
+/// so the numbers on the strip agree with the narrowed library.
+final matchingPapersProvider = Provider<List<Paper>>((ref) {
   final library = ref.watch(libraryProvider);
   final filter = ref.watch(filterProvider);
-  final (sort, ascending) = ref.watch(
-    settingsProvider.select((state) => (state.sort, state.sortAscending)),
-  );
-  final marked = {for (final entry in library.highlights) entry.paperId};
-  final words = filter.query
+  final marked = {
+    if (filter.withHighlights)
+      for (final entry in library.highlights) entry.paperId,
+  };
+  final query = filter.query.trim();
+  final bracketed = RegExp(r'^\[([^\[\]\s]+)\]$')
+      .firstMatch(query)?[1]
+      ?.toLowerCase();
+  final identifier = PaperIdentifier.parse(query);
+  final term = identifier?.searchTerm.toLowerCase() ?? query;
+  final words = term
       .toLowerCase()
       .split(RegExp(r'\s+'))
       .where((word) => word.isNotEmpty)
       .toList();
-  final texts = words.isEmpty ? null : ref.watch(_searchTextProvider);
-  final marks = words.isEmpty ? null : ref.watch(_markTextProvider);
+  final searchText =
+      words.isNotEmpty && identifier == null && bracketed == null;
+  final texts = searchText ? ref.watch(_searchTextProvider) : null;
+  final marks = searchText ? ref.watch(_markTextProvider) : null;
   bool matches(Paper paper) {
+    if (bracketed != null) return paper.id.toLowerCase() == bracketed;
+    if (identifier != null) {
+      final raw = identifier.isDoi ? paper.doi : paper.arxiv;
+      return PaperIdentifier.parse(raw)?.searchTerm.toLowerCase() == term;
+    }
     if (texts == null || marks == null) {
       return true;
     }
     final text = texts[paper] ??= [
+      paper.id,
       paper.title,
       ...paper.authors,
       paper.venue,
@@ -1204,17 +1251,31 @@ final visiblePapersProvider = Provider<List<Paper>>((ref) {
     return words.every((word) => text.contains(word) || marked.contains(word));
   }
 
-  final papers = [
+  return [
     for (final paper in library.works)
-      if (filter.view.holds(paper) &&
-          (filter.collection == null ||
-              paper.collections.contains(filter.collection)) &&
+      if (filter.pdf.holds(paper) &&
+          (!filter.withNotes || paper.note.trim().isNotEmpty) &&
           filter.tags.every(paper.tags.contains) &&
           (filter.kinds.isEmpty || filter.kinds.contains(paper.kind)) &&
           (filter.fromYear == null || (paper.year ?? 0) >= filter.fromYear!) &&
           (filter.toYear == null || (paper.year ?? 9999) <= filter.toYear!) &&
           (!filter.withHighlights || marked.contains(paper.id)) &&
           matches(paper))
+        paper,
+  ];
+});
+
+/// The papers in view, in order.
+final visiblePapersProvider = Provider<List<Paper>>((ref) {
+  final filter = ref.watch(filterProvider);
+  final (sort, ascending) = ref.watch(
+    settingsProvider.select((state) => (state.sort, state.sortAscending)),
+  );
+  final papers = [
+    for (final paper in ref.watch(matchingPapersProvider))
+      if (filter.view.holds(paper) &&
+          (filter.collection == null ||
+              paper.collections.contains(filter.collection)))
         paper,
   ];
   final long = DateTime(1900);

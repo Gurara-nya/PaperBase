@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prism_ui/prism_ui.dart';
 
 import '../data/backend.dart';
+import '../data/identifiers.dart';
 import '../data/importer.dart';
 import '../data/local_backend.dart';
 import '../model/model.dart';
@@ -123,32 +124,32 @@ Future<void> pickFolderAndImport(WidgetRef ref) async {
   }
 }
 
-final _doi = RegExp(r'10\.\d{4,9}/\S+');
-final _arxiv = RegExp(r'\d{4}\.\d{4,5}(v\d+)?');
-
 /// Adds a record known by its DOI or arXiv number only, for the backend to look
 /// the rest of it up.
-Future<void> importIdentifier(BuildContext context, WidgetRef ref) async {
+Future<void> importIdentifier(
+  BuildContext context,
+  WidgetRef ref, {
+  String initial = '',
+}) async {
   final text = await askText(
     context,
     title: '按编号添加',
+    value: initial,
     label: 'DOI 或 arXiv 编号',
-    validator: (value) =>
-        _doi.hasMatch(value ?? '') || _arxiv.hasMatch(value ?? '')
+    validator: (value) => PaperIdentifier.fromCitation(value ?? '') != null
         ? null
         : '没有认出 DOI 或 arXiv 编号',
   );
-  if (text == null) {
+  if (text == null || !context.mounted) {
     return;
   }
-  final doi = _doi.firstMatch(text)?.group(0) ?? '';
-  final arxiv = doi.isEmpty ? _arxiv.firstMatch(text)?.group(0) ?? '' : '';
+  final parsed = PaperIdentifier.fromCitation(text)!;
   final paper = Paper(
     id: newId('p'),
-    title: doi.isEmpty ? 'arXiv:$arxiv' : doi,
-    doi: doi,
-    arxiv: arxiv,
-    kind: doi.isEmpty ? PaperKind.preprint : PaperKind.article,
+    title: parsed.isDoi ? parsed.value : 'arXiv:${parsed.value}',
+    doi: parsed.isDoi ? parsed.value : '',
+    arxiv: parsed.isDoi ? '' : parsed.value,
+    kind: parsed.isDoi ? PaperKind.article : PaperKind.preprint,
     state: IndexState.noFile,
     stateNote: '题录和原文要等后端联网补全',
     addedAt: DateTime.now(),

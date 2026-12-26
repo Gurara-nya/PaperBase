@@ -1,8 +1,32 @@
 import '../model/name.dart';
 import '../model/paper.dart';
+import 'identifiers.dart';
 import 'settings.dart';
 
 final _latin = RegExp(r'^[\x00-\u024F\s.\-]+$');
+
+/// A compact reading list for notes. Keep even entries with no public link.
+String markdownReadingList(Iterable<Paper> papers) {
+  String escape(String text) => text
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim()
+      .replaceAllMapped(RegExp(r'[\\\[\]*_\x60<>|]'), (m) => '\\${m[0]}');
+
+  String entry(Paper paper) {
+    final title = escape(paper.title.trim().isEmpty ? paper.id : paper.title);
+    final link = PaperIdentifier.of(paper)?.link
+        .toString()
+        .replaceAll('(', '%28')
+        .replaceAll(')', '%29');
+    return [
+      link == null ? title : '[$title]($link)',
+      if (paper.authors.isNotEmpty) escape(paper.authorLine),
+      if (paper.year case final year?) '$year',
+    ].join(' · ');
+  }
+
+  return [for (final paper in papers) '- ${entry(paper)}'].join('\n');
+}
 
 String citationOf(Paper paper, CitationStyle style) => switch (style) {
   CitationStyle.bibtex => bibtexOf(paper),

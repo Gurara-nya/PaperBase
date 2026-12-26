@@ -16,11 +16,7 @@ enum AiQuickTarget { qa, translation }
 /// thinking / reasoning effort (`关 / 默认 / 低 / 中 / 高 / 极高`) right inside
 /// Q&A, Cross-Paper Synthesis, and Reader Translation panels.
 class AiQuickBar extends ConsumerWidget {
-  const AiQuickBar({
-    super.key,
-    required this.target,
-    this.onChanged,
-  });
+  const AiQuickBar({super.key, required this.target, this.onChanged});
 
   final AiQuickTarget target;
   final VoidCallback? onChanged;
@@ -66,7 +62,7 @@ class AiQuickBar extends ConsumerWidget {
 
     if (!hasKey) {
       return Chip(
-        label: '填写 API Key 开启 AI',
+        label: '配置 AI 接口',
         onPressed: () => unawaited(showAiSetupDialog(context, ref)),
       );
     }
@@ -117,10 +113,7 @@ class AiQuickBar extends ConsumerWidget {
               ),
             ],
           ),
-          targetBuilder: (open) => Chip(
-            label: '模型：$activeModel ▾',
-            onPressed: open,
-          ),
+          targetBuilder: (open) => Chip(label: activeModel, onPressed: open),
         ),
 
         // 2. Quick Thinking Toggle & Effort Picker
@@ -143,8 +136,8 @@ class AiQuickBar extends ConsumerWidget {
           ),
           targetBuilder: (open) => Chip(
             label: activeThinking == AiThinkingLevel.off
-                ? '思考：关 ▾'
-                : '思考：${activeThinking.label} ▾',
+                ? '思考关'
+                : '思考 · ${activeThinking.label}',
             selected: activeThinking.isEnabled,
             onPressed: open,
           ),

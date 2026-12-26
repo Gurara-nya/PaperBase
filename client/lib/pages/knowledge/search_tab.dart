@@ -34,6 +34,7 @@ class SearchTab extends ConsumerStatefulWidget {
 
 class _SearchTabState extends ConsumerState<SearchTab> {
   final _controller = TextEditingController();
+  final _scroll = ScrollController();
   final _focus = FocusNode(debugLabel: 'knowledge search');
   Timer? _typing;
   var _kinds = <KnowledgeKind>{};
@@ -61,13 +62,20 @@ class _SearchTabState extends ConsumerState<SearchTab> {
   void dispose() {
     _typing?.cancel();
     _controller.dispose();
+    _scroll.dispose();
     _focus.dispose();
     super.dispose();
   }
 
   void _handleTyping(String text) {
     _typing?.cancel();
-    setState(() {});
+    // Invalidate pending submissions as soon as the query changes, including
+    // the debounce interval before a replacement search starts.
+    _run++;
+    if (text.trim().isEmpty) {
+      unawaited(_search());
+      return;
+    }
     _typing = Timer(const Duration(milliseconds: 380), _search);
   }
 
@@ -123,8 +131,10 @@ class _SearchTabState extends ConsumerState<SearchTab> {
     if (text.isEmpty) {
       return;
     }
-    final searchRes = await _search();
-    if (!mounted || !autoAskAi) {
+    final pending = _search();
+    final run = _run;
+    final searchRes = await pending;
+    if (!mounted || run != _run || !autoAskAi) {
       return;
     }
     final hasKey = ref.read(aiApiKeyProvider).trim().isNotEmpty;
@@ -134,12 +144,14 @@ class _SearchTabState extends ConsumerState<SearchTab> {
       }
       return;
     }
-    await ref.read(knowledgeQaProvider.notifier).ask(
-      text,
-      collections: _collections.toList(),
-      kinds: _kinds,
-      precomputedSearch: searchRes,
-    );
+    await ref
+        .read(knowledgeQaProvider.notifier)
+        .ask(
+          text,
+          collections: _collections.toList(),
+          kinds: _kinds,
+          precomputedSearch: searchRes,
+        );
   }
 
   /// What the papers of the chosen collections say, or all of them.
@@ -159,6 +171,19 @@ class _SearchTabState extends ConsumerState<SearchTab> {
   Widget build(BuildContext context) {
     ref.listen(askedProvider, (_, asked) {
       if (asked.isNotEmpty) {
+        if (_scroll.hasClients && _scroll.offset > 0) {
+          if (context.disableAnimations) {
+            _scroll.jumpTo(0);
+          } else {
+            unawaited(
+              _scroll.animateTo(
+                0,
+                duration: commonDuration,
+                curve: Easing.standard,
+              ),
+            );
+          }
+        }
         _ask(asked);
       }
     });
@@ -174,10 +199,11 @@ class _SearchTabState extends ConsumerState<SearchTab> {
     final scheme = context.colorScheme;
 
     return PageScroll(
+      controller: _scroll,
       padding: EdgeInsets.fromLTRB(
-        20,
-        context.contentTopPadding,
-        20,
+        context.listInsets.margin,
+        context.contentTopPadding + 4,
+        context.listInsets.margin,
         context.bottomInset + 32,
       ),
       child: Align(
@@ -196,30 +222,33 @@ class _SearchTabState extends ConsumerState<SearchTab> {
                       focusNode: _focus,
                       height: 48,
                       fill: SurfaceLevel.card.colorOf(scheme),
-                      hintText: '向全库提问（回车自动跨文献 AI 解答并标注引用），或检索论断原文…',
+                      hintText: '检索原文或提问',
                       onChanged: _handleTyping,
-                      onSubmitted: () => unawaited(
-                        _submitQuestionAndSearch(autoAskAi: true),
-                      ),
+                      onSubmitted: () =>
+                          unawaited(_submitQuestionAndSearch(autoAskAi: true)),
                     ),
                   ),
-                  DecoratedBox(
-                    decoration: ShapeDecoration(
-                      color: SurfaceLevel.card.colorOf(scheme),
-                      shape: AppShape.all(16),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 4,
-                        vertical: 2,
+                  SizedBox(
+                    height: 48,
+                    child: DecoratedBox(
+                      decoration: ShapeDecoration(
+                        color: SurfaceLevel.card.colorOf(scheme),
+                        shape: AppShape.full,
                       ),
-                      child: VoiceMicButton(
-                        controller: _controller,
-                        onTextInserted: () => _handleTyping(_controller.text),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        child: VoiceMicButton(
+                          controller: _controller,
+                          onTextInserted: () => _handleTyping(_controller.text),
+                        ),
                       ),
                     ),
                   ),
                   FilledButton(
+                    style: const ButtonStyle(
+                      minimumSize: Size(80, 48),
+                      padding: EdgeInsets.symmetric(horizontal: 14),
+                    ),
                     onPressed: qaBusy
                         ? () => ref
                               .read(knowledgeQaProvider.notifier)
@@ -230,7 +259,10 @@ class _SearchTabState extends ConsumerState<SearchTab> {
                               promptKeyIfMissing: true,
                             ),
                           ),
-                    child: Text(qaBusy ? '停止' : 'AI 问答'),
+                    child: SwapText(
+                      qaBusy ? '停止' : 'AI 问答',
+                      alignment: Alignment.center,
+                    ),
                   ),
                 ],
               ),
@@ -258,44 +290,49 @@ class _SearchTabState extends ConsumerState<SearchTab> {
                       },
                     ),
                   ),
-                  _Picker(
-                    key: const ValueKey('kinds'),
-                    label: '类型',
-                    count: _kinds.length,
-                    items: () => [
-                      for (final kind in KnowledgeKind.values)
-                        PopupMenuItem(
-                          label: kind.label,
-                          glyph: kindGlyphOf(kind),
-                          checked: _kinds.contains(kind),
-                          keepsOpen: true,
-                          onPressed: () {
-                            setState(() => _kinds = _toggled(_kinds, kind));
-                            unawaited(_search());
-                          },
-                        ),
-                    ],
-                  ),
-                  _Picker(
-                    key: const ValueKey('collections'),
-                    label: '合集',
-                    count: _collections.length,
-                    items: () => [
-                      for (final entry in collections)
-                        PopupMenuItem(
-                          label: entry.name,
-                          checked: _collections.contains(entry.id),
-                          keepsOpen: true,
-                          onPressed: () {
-                            setState(
-                              () => _collections = _toggled(
-                                _collections,
-                                entry.id,
-                              ),
-                            );
-                            unawaited(_search());
-                          },
-                        ),
+                  Row(
+                    key: const ValueKey('filters'),
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 8,
+                    children: [
+                      _Picker(
+                        label: '类型',
+                        count: _kinds.length,
+                        items: () => [
+                          for (final kind in KnowledgeKind.values)
+                            PopupMenuItem(
+                              label: kind.label,
+                              glyph: kindGlyphOf(kind),
+                              checked: _kinds.contains(kind),
+                              keepsOpen: true,
+                              onPressed: () {
+                                setState(() => _kinds = _toggled(_kinds, kind));
+                                unawaited(_search());
+                              },
+                            ),
+                        ],
+                      ),
+                      _Picker(
+                        label: '合集',
+                        count: _collections.length,
+                        items: () => [
+                          for (final entry in collections)
+                            PopupMenuItem(
+                              label: entry.name,
+                              checked: _collections.contains(entry.id),
+                              keepsOpen: true,
+                              onPressed: () {
+                                setState(
+                                  () => _collections = _toggled(
+                                    _collections,
+                                    entry.id,
+                                  ),
+                                );
+                                unawaited(_search());
+                              },
+                            ),
+                        ],
+                      ),
                     ],
                   ),
                   const AiQuickBar(
@@ -306,23 +343,25 @@ class _SearchTabState extends ConsumerState<SearchTab> {
                     Chip(
                       key: const ValueKey('clear-qa'),
                       label: '清空对话 (${qaTurns.length})',
-                      onPressed: () => ref
-                          .read(knowledgeQaProvider.notifier)
-                          .clearSession(),
+                      onPressed: () =>
+                          ref.read(knowledgeQaProvider.notifier).clearSession(),
                     ),
                 ],
               ),
               const SizedBox(height: 18),
 
               // Multi-turn Cross-Literature AI Q&A Workspace
-              if (qaTurns.isNotEmpty) ...[
-                _KnowledgeQaWorkspace(
-                  turns: qaTurns,
-                  collections: _collections.toList(),
-                  kinds: _kinds,
+              SpringReveal(
+                visible: qaTurns.isNotEmpty,
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 22),
+                  child: _KnowledgeQaWorkspace(
+                    turns: qaTurns,
+                    collections: _collections.toList(),
+                    kinds: _kinds,
+                  ),
                 ),
-                const SizedBox(height: 22),
-              ],
+              ),
 
               SpringSwap(
                 lift: 12,
@@ -384,11 +423,7 @@ class _KnowledgeQaWorkspaceState extends ConsumerState<_KnowledgeQaWorkspace> {
     }
     _followCtrl.clear();
     unawaited(
-      notifier.ask(
-        text,
-        collections: widget.collections,
-        kinds: widget.kinds,
-      ),
+      notifier.ask(text, collections: widget.collections, kinds: widget.kinds),
     );
   }
 
@@ -398,9 +433,8 @@ class _KnowledgeQaWorkspaceState extends ConsumerState<_KnowledgeQaWorkspace> {
     final knownPapers = ref.watch(libraryProvider.select((s) => s.papers));
     final busy = widget.turns.isNotEmpty && !widget.turns.last.done;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 14,
+    return MotionColumn(
+      gap: 14,
       children: [
         for (final turn in widget.turns)
           _KnowledgeQaTurnCard(
@@ -408,11 +442,13 @@ class _KnowledgeQaWorkspaceState extends ConsumerState<_KnowledgeQaWorkspace> {
             turn: turn,
             knownPapers: knownPapers,
             onRegenerate: () => unawaited(
-              ref.read(knowledgeQaProvider.notifier).regenerateTurn(
-                turn.id,
-                collections: widget.collections,
-                kinds: widget.kinds,
-              ),
+              ref
+                  .read(knowledgeQaProvider.notifier)
+                  .regenerateTurn(
+                    turn.id,
+                    collections: widget.collections,
+                    kinds: widget.kinds,
+                  ),
             ),
             onDelete: () =>
                 ref.read(knowledgeQaProvider.notifier).removeTurn(turn.id),
@@ -420,6 +456,7 @@ class _KnowledgeQaWorkspaceState extends ConsumerState<_KnowledgeQaWorkspace> {
 
         // Inline multi-turn follow-up bar
         FieldPlate(
+          key: const ValueKey('follow-up'),
           focusNode: _followFocus,
           child: DecoratedBox(
             decoration: ShapeDecoration(
@@ -449,7 +486,7 @@ class _KnowledgeQaWorkspaceState extends ConsumerState<_KnowledgeQaWorkspace> {
                         maxLines: 3,
                         style: AppTextStyle.subheadline.of(context),
                         decoration: const InputDecoration.collapsed(
-                          hintText: '结合上文继续跨文献追问（例如：这些试验的室压和氧化剂通量范围有何差异？）…',
+                          hintText: '继续追问',
                         ),
                       ),
                     ),
@@ -524,10 +561,10 @@ class _KnowledgeQaTurnCardState extends State<_KnowledgeQaTurnCard> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 12,
         children: [
-          // Question & actions header
+          // Keep actions on the metadata line so the question has the full
+          // card width, including while an answer starts streaming.
           Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 10,
+            spacing: 6,
             children: [
               DecoratedBox(
                 decoration: ShapeDecoration(
@@ -548,19 +585,16 @@ class _KnowledgeQaTurnCardState extends State<_KnowledgeQaTurnCard> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   spacing: 3,
                   children: [
-                    Text(
-                      turn.question,
-                      style: AppTextStyle.headline.of(
-                        context,
-                        emphasized: true,
+                    if (turn.modelLabel.isNotEmpty)
+                      ChangingText(
+                        turn.modelLabel,
+                        style: AppTextStyle.footnote.of(
+                          context,
+                          emphasized: true,
+                        ),
                       ),
-                    ),
-                    Text(
-                      [
-                        if (turn.modelLabel.isNotEmpty) turn.modelLabel,
-                        '检索 ${turn.citations.length} 段跨文献证据',
-                        relativeTime(turn.createdAt),
-                      ].join(' · '),
+                    ChangingText(
+                      '${turn.citations.length} 段原文 · ${relativeTime(turn.createdAt)}',
                       style: AppTextStyle.caption2
                           .of(context)
                           .toTabular
@@ -569,17 +603,13 @@ class _KnowledgeQaTurnCardState extends State<_KnowledgeQaTurnCard> {
                   ],
                 ),
               ),
-              if (!turn.done)
-                const Padding(
-                  padding: EdgeInsets.only(top: 4),
-                  child: SizedBox.square(
-                    dimension: 16,
-                    child: ActivityIndicator(),
-                  ),
-                ),
-              if (turn.answer.isNotEmpty)
-                TextAction(
-                  '复制',
+              SpringReveal(
+                axis: Axis.horizontal,
+                alignment: AlignmentDirectional.centerEnd,
+                visible: turn.answer.isNotEmpty,
+                child: IconButton(
+                  tooltip: '复制问答',
+                  icon: const GlyphIcon(AppGlyphs.copy, size: 17),
                   onPressed: () => unawaited(
                     copyText(
                       '### ${turn.question}\n\n${turn.answer}',
@@ -587,31 +617,61 @@ class _KnowledgeQaTurnCardState extends State<_KnowledgeQaTurnCard> {
                     ),
                   ),
                 ),
-              if (turn.done) ...[
-                TextAction('重新生成', onPressed: widget.onRegenerate),
-                TextAction('删除', onPressed: widget.onDelete),
-              ],
+              ),
+              SizedBox.square(
+                dimension: 40,
+                child: SpringSwap(
+                  resizes: false,
+                  alignment: Alignment.center,
+                  child: !turn.done
+                      ? const Center(
+                          key: ValueKey('busy'),
+                          child: SizedBox.square(
+                            dimension: 16,
+                            child: ActivityIndicator(),
+                          ),
+                        )
+                      : PopupAnchor(
+                          key: const ValueKey('actions'),
+                          popupBuilder: (_) => PopupMenu(
+                            items: [
+                              PopupMenuItem(
+                                label: '重新生成',
+                                glyph: AppGlyphs.refresh,
+                                onPressed: widget.onRegenerate,
+                              ),
+                              PopupMenuItem(
+                                label: '删除这条问答',
+                                glyph: AppGlyphs.delete,
+                                danger: true,
+                                onPressed: widget.onDelete,
+                              ),
+                            ],
+                          ),
+                          targetBuilder: (open) => IconButton(
+                            tooltip: '问答操作',
+                            onPressed: open,
+                            icon: const GlyphIcon(AppGlyphs.more, size: 18),
+                          ),
+                        ),
+                ),
+              ),
             ],
           ),
 
+          Text(
+            turn.question,
+            style: AppTextStyle.headline.of(context, emphasized: true),
+          ),
           // Answer body (Rich Markdown + Inline Clickable `[1 · ID]` Badges)
           if (waiting)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Row(
-                spacing: 10,
-                children: [
-                  const SizedBox.square(
-                    dimension: 16,
-                    child: ActivityIndicator(),
-                  ),
-                  Text(
-                    '正在跨文献比对原文证据并生成结构化解答…',
-                    style: AppTextStyle.footnote
-                        .of(context)
-                        .copyWith(color: scheme.onSurfaceVariant),
-                  ),
-                ],
+              child: Text(
+                '正在比对文献中的原文证据…',
+                style: AppTextStyle.footnote
+                    .of(context)
+                    .copyWith(color: scheme.onSurfaceVariant),
               ),
             )
           else if (turn.error.isNotEmpty && turn.answer.isEmpty)
@@ -641,8 +701,8 @@ class _KnowledgeQaTurnCardState extends State<_KnowledgeQaTurnCard> {
                 Expanded(
                   child: Text(
                     citedSources.isNotEmpty
-                        ? '本回答引用的文献与原文证据（${citedSources.length} 条，点击直达原文页或文献详情）'
-                        : '关联文献证据（${primarySources.length} 条）',
+                        ? '已引用 ${citedSources.length} 条原文'
+                        : '关联原文 ${primarySources.length} 条',
                     style: AppTextStyle.caption1
                         .of(context, emphasized: true)
                         .copyWith(color: scheme.onSurfaceVariant),
@@ -658,9 +718,8 @@ class _KnowledgeQaTurnCardState extends State<_KnowledgeQaTurnCard> {
                   ),
               ],
             ),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 8,
+            MotionColumn(
+              gap: 8,
               children: [
                 for (final c in primarySources)
                   AcademicCitationCard(
@@ -671,7 +730,7 @@ class _KnowledgeQaTurnCardState extends State<_KnowledgeQaTurnCard> {
                 if (_showUncited)
                   for (final c in extraSources)
                     AcademicCitationCard(
-                      key: ValueKey('extra-${c.index}'),
+                      key: ValueKey('cit-${c.index}'),
                       citation: c,
                       highlighted: false,
                     ),
@@ -687,7 +746,6 @@ class _KnowledgeQaTurnCardState extends State<_KnowledgeQaTurnCard> {
 /// A chip that opens the choices behind it.
 class _Picker extends StatelessWidget {
   const _Picker({
-    super.key,
     required this.label,
     required this.count,
     required this.items,
@@ -781,7 +839,7 @@ class _Ideas extends ConsumerWidget {
               children: [
                 Stretch(
                   key: const ValueKey('claims'),
-                  title: '可以从这些跨文献科学论断问起（点击直接进行 AI 深度问答与取证）',
+                  title: '从这些论断开始查证',
                   child: MotionColumn(
                     gap: 8,
                     children: [
@@ -872,7 +930,8 @@ class _Results extends ConsumerWidget {
     final sources = {for (final hit in hits) hit.item.passage.paperId}.length;
     final summary = hits.isEmpty
         ? '库内没有证据'
-        : '检索到 ${hits.length} 段原文，来自 $sources 篇论文 · ${result.elapsed.inMilliseconds} 毫秒';
+        : '$sources 篇论文 · ${hits.length} 段原文 · ${result.elapsed.inMilliseconds} 毫秒';
+    final scale = MediaQuery.textScalerOf(context).scale(1);
     return AnimatedOpacity(
       duration: context.motionDuration(midDuration),
       opacity: busy ? 0.55 : 1,
@@ -880,34 +939,71 @@ class _Results extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 14,
         children: [
-          Row(
-            spacing: 10,
-            children: [
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.only(left: 4),
-                  child: SpringSwap(
-                    child: Text(
-                      summary,
-                      key: ValueKey(summary),
-                      style: AppTextStyle.footnote
-                          .of(context)
-                          .toTabular
-                          .copyWith(color: colorScheme.onSurfaceVariant),
+          LayoutBuilder(
+            builder: (context, box) {
+              final stacked = box.maxWidth < 530 * scale;
+              return MotionFlow(
+                structure: stacked,
+                items: [
+                  FlowItem(
+                    key: 'summary',
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.only(start: 4),
+                      child: Row(
+                        spacing: 6,
+                        children: [
+                          Flexible(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: AlignmentDirectional.centerStart,
+                              child: SwapText(
+                                summary,
+                                style: AppTextStyle.footnote
+                                    .of(context)
+                                    .toTabular
+                                    .copyWith(
+                                      color: colorScheme.onSurfaceVariant,
+                                    ),
+                              ),
+                            ),
+                          ),
+                          SpringReveal(
+                            axis: Axis.horizontal,
+                            visible: demo,
+                            child: const DemoMark(),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                ),
-              ),
-              if (demo) const DemoMark(),
-              SizedBox(
-                width: 236 * MediaQuery.textScalerOf(context).scale(1),
-                child: SegmentedControl<bool>(
-                  segments: const [(false, '我看到的'), (true, 'Agent 看到的')],
-                  value: asAgent,
-                  onChanged: onAsAgent,
-                ),
-              ),
-            ],
+                  FlowItem(
+                    key: 'perspective',
+                    child: SegmentedControl<bool>(
+                      segments: const [(false, '我看到的'), (true, 'Agent 看到的')],
+                      value: asAgent,
+                      onChanged: onAsAgent,
+                    ),
+                  ),
+                ],
+                layout: (width) {
+                  const height = viewSwitcherHeight;
+                  final selector = stacked ? width : 236 * scale;
+                  final top = stacked ? 24 * scale + 8 : 0.0;
+                  return (
+                    height: top + height,
+                    rects: [
+                      Rect.fromLTWH(
+                        0,
+                        0,
+                        stacked ? width : width - selector - 10,
+                        stacked ? top - 8 : height,
+                      ),
+                      Rect.fromLTWH(width - selector, top, selector, height),
+                    ],
+                  );
+                },
+              );
+            },
           ),
           SpringSwap(
             lift: 10,

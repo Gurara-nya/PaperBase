@@ -96,6 +96,8 @@ void readPaper(
 
 /// Goes to the library with [edit] applied to its filter.
 void browse(WidgetRef ref, LibraryFilter Function(LibraryFilter filter) edit) {
+  ref.read(focusedPaperProvider.notifier).show(null);
+  ref.read(selectionProvider.notifier).clear();
   ref.read(filterProvider.notifier).change((_) => edit(const LibraryFilter()));
   ref.read(navProvider.notifier).to(AppTab.library);
 }

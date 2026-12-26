@@ -2,7 +2,7 @@
 
 自己的论文库：给人读，也给外部 Agent 审稿时查证。
 
-论文放在本地，PaperBase 负责管题录、提取逐页纯文本、定位逐字原句，并把清晰的文件位置和本地 MCP 接口留给外部 Agent（如 Claude Code、Codex、Antigravity 等）去抽取知识与审阅稿件——应用本身不内置大模型，也不经手任何 AI 密钥。深度阅读、压感手写、图形批注与划词翻译则与姊妹开源项目 **[Lumina PDF](https://github.com/Gurara-nya/Lumina-PDF)** 无缝联动。
+PaperBase 管理本地论文、题录和逐页文本，支持从检索结果回到 PDF 中的原句。外部 Agent 可以通过本地文件或 MCP 接口抽取知识、审阅稿件。文库管理和本地检索无需 AI 密钥。配置模型接口后，还可以使用跨文献问答、语音输入和划词翻译。压感手写与图形批注可通过 **[Lumina PDF](https://github.com/Gurara-nya/Lumina-PDF)** 联动。
 
 ![文库](docs/library.png)
 

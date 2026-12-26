@@ -298,7 +298,7 @@ class CollectionsCard extends ConsumerWidget {
                       child: SingleChildScrollView(
                         padding: const EdgeInsets.only(bottom: 24),
                         child: MotionColumn(
-                          gap: 6,
+                          gap: 4,
                           children: [
                             for (final entry in library.collections)
                               _CollectionRow(
@@ -340,7 +340,11 @@ class _CollectionRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     return DashboardBlock(
       radius: 16,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      padding: EdgeInsets.symmetric(
+        horizontal: 14,
+        vertical:
+            6 + Pill.height * MediaQuery.textScalerOf(context).scale(1) / 2,
+      ),
       onTap: () => browse(
         ref,
         (filter) => filter.copyWith(collection: () => collection.id),

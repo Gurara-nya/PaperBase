@@ -63,23 +63,32 @@ class KnowledgeQaTurn {
 /// Knowledge Page (`知识 -> 问答与查证`).
 class KnowledgeQaNotifier extends Notifier<List<KnowledgeQaTurn>> {
   StreamSubscription<String>? _sub;
+  Completer<void>? _pending;
   int _gen = 0;
 
   @override
   List<KnowledgeQaTurn> build() {
-    ref.onDispose(() => unawaited(_sub?.cancel()));
+    ref.onDispose(_cancelStream);
     return const [];
   }
 
   bool get isBusy => state.isNotEmpty && !state.last.done;
 
-  void stopStreaming() {
-    _gen++;
+  void _cancelStream() {
     final active = _sub;
     _sub = null;
     if (active != null) {
       unawaited(active.cancel());
     }
+    // A cancelled stream does not call onDone.
+    final pending = _pending;
+    _pending = null;
+    if (pending != null && !pending.isCompleted) pending.complete();
+  }
+
+  void stopStreaming() {
+    _gen++;
+    _cancelStream();
     if (state.isNotEmpty && !state.last.done) {
       final last = state.last;
       state = [
@@ -166,7 +175,6 @@ class KnowledgeQaNotifier extends Notifier<List<KnowledgeQaTurn>> {
     ];
 
     final turnId = newId('kqa');
-    final turnIdx = state.length;
     state = [
       ...state,
       KnowledgeQaTurn(
@@ -178,8 +186,9 @@ class KnowledgeQaNotifier extends Notifier<List<KnowledgeQaTurn>> {
     ];
 
     void updateTurn(KnowledgeQaTurn Function(KnowledgeQaTurn t) edit) {
-      if (ref.mounted && gen == _gen && turnIdx < state.length) {
-        state = [...state]..[turnIdx] = edit(state[turnIdx]);
+      // Deleting an earlier question shifts the index of the live answer.
+      if (ref.mounted && gen == _gen && state.lastOrNull?.id == turnId) {
+        state = [...state]..last = edit(state.last);
       }
     }
 
@@ -223,7 +232,7 @@ class KnowledgeQaNotifier extends Notifier<List<KnowledgeQaTurn>> {
       );
 
       final buf = StringBuffer();
-      final completer = Completer<void>();
+      final completer = _pending = Completer<void>();
       _sub = ref
           .read(openAiServiceProvider)
           .streamChat(
@@ -266,6 +275,7 @@ class KnowledgeQaNotifier extends Notifier<List<KnowledgeQaTurn>> {
             cancelOnError: true,
           );
       await completer.future;
+      if (identical(_pending, completer)) _pending = null;
     } on Object catch (e) {
       updateTurn((t) => t.copyWith(done: true, error: '$e'));
     }

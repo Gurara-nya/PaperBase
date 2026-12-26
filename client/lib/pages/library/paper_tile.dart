@@ -487,44 +487,53 @@ class _GridText extends StatelessWidget {
         .toTabular
         .copyWith(color: colorScheme.onSurfaceVariant);
     final quiet = paper.state == IndexState.ready;
+    final scale = MediaQuery.textScalerOf(context).scale(1);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        ChangingText(
-          paper.title,
-          maxLines: 2,
-          style: AppTextStyle.footnote.of(context, emphasized: true),
+        // Keep the author and year on common baselines even when only one
+        // title wraps or only one paper has an indexing badge.
+        SizedBox(
+          height: 2 * AppTextStyle.footnote.leading * scale,
+          child: ChangingText(
+            paper.title,
+            maxLines: 2,
+            style: AppTextStyle.footnote.of(context, emphasized: true),
+          ),
         ),
         const SizedBox(height: 2),
         ChangingText(paper.authorLine, style: caption),
         const Spacer(),
-        LayoutBuilder(
-          builder: (context, line) => Row(
-            children: [
-              Expanded(
-                child: _YearAndDots(paper: paper, style: caption),
-              ),
-              ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: line.maxWidth),
-                child: SpringSwap(
-                  axis: Axis.horizontal,
-                  alignment: AlignmentDirectional.centerEnd,
-                  child: quiet
-                      ? Text(
-                          readingLabelOf(paper),
-                          key: ValueKey(readingLabelOf(paper)),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: caption.copyWith(
-                            color: paper.reading == ReadState.reading
-                                ? colorScheme.primary
-                                : null,
-                          ),
-                        )
-                      : StatePill(key: const ValueKey('state'), paper: paper),
+        SizedBox(
+          height: Pill.height * scale,
+          child: LayoutBuilder(
+            builder: (context, line) => Row(
+              children: [
+                Expanded(
+                  child: _YearAndDots(paper: paper, style: caption),
                 ),
-              ),
-            ],
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: line.maxWidth),
+                  child: SpringSwap(
+                    axis: Axis.horizontal,
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: quiet
+                        ? Text(
+                            readingLabelOf(paper),
+                            key: ValueKey(readingLabelOf(paper)),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: caption.copyWith(
+                              color: paper.reading == ReadState.reading
+                                  ? colorScheme.primary
+                                  : null,
+                            ),
+                          )
+                        : StatePill(key: const ValueKey('state'), paper: paper),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ],

@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paper_base/app/application.dart';
 import 'package:paper_base/data/backend.dart';
+import 'package:paper_base/data/openai_service.dart';
 import 'package:paper_base/data/settings.dart';
 import 'package:paper_base/data/store.dart';
 import 'package:paper_base/model/model.dart';
@@ -75,6 +76,7 @@ class TestApp {
     AppSettings settings = const AppSettings(autoIndex: false),
     Library? library,
     PaperBackend? answering,
+    OpenAiService? mockAi,
     LibraryStore? store,
     TargetPlatform platform = TargetPlatform.windows,
   }) async {
@@ -102,6 +104,10 @@ class TestApp {
         ),
         savedSettingsProvider.overrideWithValue(settings),
         backendProvider.overrideWithValue(answering ?? backend),
+        if (mockAi != null) ...[
+          savedAiApiKeyProvider.overrideWithValue('offline-test'),
+          openAiServiceProvider.overrideWithValue(mockAi),
+        ],
       ],
     );
     addTearDown(state.dispose);

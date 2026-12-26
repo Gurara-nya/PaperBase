@@ -19,17 +19,56 @@ class LibraryStrip extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final filter = ref.watch(filterProvider);
-    final library = ref.watch(libraryProvider);
-    final works = library.works.toList();
+    final collections = ref.watch(
+      libraryProvider.select((lib) => lib.collections),
+    );
+    final works = ref.watch(matchingPapersProvider);
+    final collectionCounts = <String, int>{};
+    for (final paper in works.where(filter.view.holds)) {
+      for (final id in paper.collections) {
+        collectionCounts[id] = (collectionCounts[id] ?? 0) + 1;
+      }
+    }
+    final inCollection = filter.collection == null
+        ? works
+        : works
+              .where((p) => p.collections.contains(filter.collection))
+              .toList();
     void change(LibraryFilter Function(LibraryFilter) edit) =>
         ref.read(filterProvider.notifier).change(edit);
+    final label = _filterLabel(filter);
     return ChipStrip(
+      leading: SpringReveal(
+        visible: filter.extra > 0,
+        axis: Axis.horizontal,
+        alignment: AlignmentDirectional.centerStart,
+        child: Padding(
+          padding: const EdgeInsetsDirectional.only(end: 4),
+          child: SpringSwap(
+            axis: Axis.horizontal,
+            alignment: AlignmentDirectional.centerStart,
+            child: Tooltip(
+              key: ValueKey(label),
+              message: '清除筛选 · $label',
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 144),
+                child: Chip(
+                  label: label,
+                  onDeleted: () => change((filter) => filter.withoutExtras),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
       children: [
         for (final view in SmartView.values)
           CountChip(
             isBare: true,
             label: view.label,
-            count: works.where(view.holds).length,
+            count: view == SmartView.all
+                ? works.length
+                : inCollection.where(view.holds).length,
             // "All" is everything there is, so it is off while a
             // collection is picked, and pressing it lets go of that.
             selected:
@@ -47,13 +86,11 @@ class LibraryStrip extends ConsumerWidget {
         MotionWrap(
           spacing: 4,
           children: [
-            for (final entry in library.collections)
+            for (final entry in collections)
               _CollectionChip(
                 key: ValueKey(entry.id),
                 collection: entry,
-                count: works
-                    .where((paper) => paper.collections.contains(entry.id))
-                    .length,
+                count: collectionCounts[entry.id] ?? 0,
                 selected: filter.collection == entry.id,
                 onPressed: () => change(
                   (state) => state.copyWith(
@@ -78,6 +115,18 @@ class LibraryStrip extends ConsumerWidget {
       ],
     );
   }
+}
+
+String _filterLabel(LibraryFilter filter) {
+  if (filter.extra == 1) {
+    if (filter.pdf != PdfFilter.any) return filter.pdf.label;
+    if (filter.withHighlights) return '有批注';
+    if (filter.withNotes) return '有笔记';
+    if (filter.kinds.isNotEmpty) return filter.kinds.single.label;
+    if (filter.tags.isNotEmpty) return filter.tags.single;
+    return '年份';
+  }
+  return '${filter.extra} 项筛选';
 }
 
 class _CollectionChip extends ConsumerWidget {

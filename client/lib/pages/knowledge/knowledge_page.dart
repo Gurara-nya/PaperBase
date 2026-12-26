@@ -59,7 +59,9 @@ class KnowledgePage extends ConsumerWidget {
               builder: (context) => FloatingStrip(
                 height: 60 * MediaQuery.textScalerOf(context).scale(1),
                 strip: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: context.listInsets.margin,
+                  ),
                   child: Align(
                     alignment: AlignmentDirectional.centerStart,
                     child: ConstrainedBox(

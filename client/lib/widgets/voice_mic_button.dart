@@ -103,6 +103,24 @@ class _VoiceMicButtonState extends ConsumerState<VoiceMicButton> {
     await _ensureController().toggle();
   }
 
+  @override
+  Widget build(BuildContext context) => VoiceMicControl(
+    status: _dictation?.status ?? const VoiceDictationStatus(),
+    onPressed: () => unawaited(_handleTap()),
+  );
+}
+
+/// The button keeps its height while the waveform and timer slide in.
+class VoiceMicControl extends StatelessWidget {
+  const VoiceMicControl({
+    super.key,
+    required this.status,
+    required this.onPressed,
+  });
+
+  final VoiceDictationStatus status;
+  final VoidCallback onPressed;
+
   static String _fmtElapsed(Duration d) {
     final mins = d.inMinutes.remainder(60).toString().padLeft(2, '0');
     final secs = d.inSeconds.remainder(60).toString().padLeft(2, '0');
@@ -111,13 +129,27 @@ class _VoiceMicButtonState extends ConsumerState<VoiceMicButton> {
 
   @override
   Widget build(BuildContext context) {
-    final status = _dictation?.status ?? const VoiceDictationStatus();
+    final compact = MediaQuery.sizeOf(context).width < 600;
+    return SizedBox(
+      height: 40,
+      child: SpringSwap(
+        axis: Axis.horizontal,
+        alignment: AlignmentDirectional.centerEnd,
+        child: KeyedSubtree(
+          key: ValueKey((status.recording, status.isBusy)),
+          child: _content(context, compact: compact),
+        ),
+      ),
+    );
+  }
+
+  Widget _content(BuildContext context, {required bool compact}) {
     final scheme = context.colorScheme;
 
     if (!status.recording && status.transcribingCount == 0) {
       return IconButton(
         tooltip: '流式语音输入（边说边转文字）',
-        onPressed: () => unawaited(_handleTap()),
+        onPressed: onPressed,
         icon: GlyphIcon(
           PaperGlyphs.mic,
           size: 18,
@@ -127,31 +159,38 @@ class _VoiceMicButtonState extends ConsumerState<VoiceMicButton> {
     }
 
     if (!status.recording && status.transcribingCount > 0) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          spacing: 6,
-          children: [
-            const SizedBox.square(dimension: 14, child: ActivityIndicator()),
-            Text(
-              '转写收尾…',
-              style: AppTextStyle.caption1
-                  .of(context)
-                  .copyWith(color: scheme.primary),
-            ),
-          ],
+      return Semantics(
+        label: '正在完成转写',
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 13),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox.square(dimension: 14, child: ActivityIndicator()),
+              SpringReveal(
+                axis: Axis.horizontal,
+                visible: !compact,
+                child: Text(
+                  '  转写中',
+                  style: AppTextStyle.caption1
+                      .of(context)
+                      .copyWith(color: scheme.primary),
+                ),
+              ),
+            ],
+          ),
         ),
       );
     }
 
-    return GestureDetector(
-      onTap: () => unawaited(_handleTap()),
-      child: DecoratedBox(
-        decoration: ShapeDecoration(
-          color: scheme.primary.withValues(alpha: 0.12),
-          shape: AppShape.full,
-        ),
+    final elapsed = _fmtElapsed(status.elapsed);
+    return Tooltip(
+      message: '停止录音 · $elapsed',
+      child: PressSurface(
+        onPressed: onPressed,
+        fill: scheme.primary.withValues(alpha: 0.12),
+        shape: AppShape.full,
+        childFills: true,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(10, 6, 8, 6),
           child: Row(
@@ -160,7 +199,7 @@ class _VoiceMicButtonState extends ConsumerState<VoiceMicButton> {
             children: [
               // Animated 10-bar live microphone waveform
               SizedBox(
-                width: 34,
+                width: 30,
                 height: 16,
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -168,7 +207,9 @@ class _VoiceMicButtonState extends ConsumerState<VoiceMicButton> {
                   children: [
                     for (final lvl in status.waveform.skip(2))
                       AnimatedContainer(
-                        duration: const Duration(milliseconds: 70),
+                        duration: context.motionDuration(
+                          const Duration(milliseconds: 70),
+                        ),
                         width: 2.2,
                         height: (3.0 + lvl * 13.0).clamp(3.0, 16.0),
                         decoration: ShapeDecoration(
@@ -179,14 +220,16 @@ class _VoiceMicButtonState extends ConsumerState<VoiceMicButton> {
                   ],
                 ),
               ),
-              Text(
-                status.transcribingCount > 0
-                    ? '${_fmtElapsed(status.elapsed)} · 转写中'
-                    : _fmtElapsed(status.elapsed),
-                style: AppTextStyle.caption1
-                    .of(context, emphasized: true)
-                    .toTabular
-                    .copyWith(color: scheme.primary),
+              SpringReveal(
+                visible: !compact,
+                axis: Axis.horizontal,
+                child: RollingText(
+                  status.transcribingCount > 0 ? '$elapsed · 转写中' : elapsed,
+                  style: AppTextStyle.caption1
+                      .of(context, emphasized: true)
+                      .toTabular
+                      .copyWith(color: scheme.primary),
+                ),
               ),
               GlyphIcon(
                 PaperGlyphs.stopCircle,

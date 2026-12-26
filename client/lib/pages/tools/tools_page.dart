@@ -61,7 +61,7 @@ class ToolsPage extends ConsumerWidget {
                     ? null
                     : value(
                         settings.watchedFolders.isEmpty
-                            ? '没有监视文件夹'
+                            ? '未设置'
                             : '监视 ${settings.watchedFolders.length} 个文件夹',
                       ),
                 widget: const IntakePage(),
@@ -105,9 +105,7 @@ class ToolsPage extends ConsumerWidget {
               ListItem.open(
                 leading: const GlyphIcon(AppGlyphs.sparkle),
                 title: const Text(AiSettingsPage.title),
-                trailing: value(
-                  hasAiKey ? settings.effectiveAiModel : '未填写密钥',
-                ),
+                trailing: value(hasAiKey ? settings.effectiveAiModel : '未配置'),
                 widget: const AiSettingsPage(),
               ),
               ListItem.open(
@@ -119,7 +117,7 @@ class ToolsPage extends ConsumerWidget {
                       : settings.agentAccess && service.error.isNotEmpty
                       ? '端口异常'
                       : settings.agentAccess
-                      ? '$keys 个密钥可用'
+                      ? '$keys 个密钥'
                       : '已关闭',
                 ),
                 widget: const AgentPage(),
@@ -197,10 +195,18 @@ class _Value extends StatelessWidget {
     mainAxisSize: MainAxisSize.min,
     spacing: 4,
     children: [
-      SwapText(
-        text,
-        alignment: AlignmentDirectional.centerEnd,
-        style: context.listValueStyle.toTabular,
+      Flexible(
+        child: Tooltip(
+          message: text,
+          child: SwapText(
+            text,
+            alignment: AlignmentDirectional.centerEnd,
+            style: AppTextStyle.subheadline
+                .of(context)
+                .toTabular
+                .copyWith(color: context.colorScheme.onSurfaceVariant),
+          ),
+        ),
       ),
       const GlyphIcon(AppGlyphs.chevronForward),
     ],

@@ -6,8 +6,10 @@ import 'plate.dart';
 
 /// Chips to narrow a page down with, as one row on a plate under the app bar.
 class ChipStrip extends StatelessWidget {
-  const ChipStrip({super.key, required this.children});
+  const ChipStrip({super.key, this.leading, required this.children});
 
+  /// An active filter can be cleared even after scrolling to a far collection.
+  final Widget? leading;
   final List<Widget> children;
 
   static const height = 52.0;
@@ -24,7 +26,15 @@ class ChipStrip extends StatelessWidget {
       child: Plate(
         radius: null,
         padding: const EdgeInsets.all(_edge),
-        child: _SideScroll(child: Row(spacing: 4, children: children)),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ?leading,
+            Flexible(
+              child: _SideScroll(child: Row(spacing: 4, children: children)),
+            ),
+          ],
+        ),
       ),
     ),
   );

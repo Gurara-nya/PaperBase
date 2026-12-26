@@ -52,6 +52,11 @@ class AskedNotifier extends Notifier<String> {
   @override
   String build() => '';
 
+  // Submitting the same question again is an action, even if the user has
+  // cleared or edited the field on the knowledge page since the last visit.
+  @override
+  bool updateShouldNotify(String previous, String next) => true;
+
   void ask(String question) => state = question;
 }
 

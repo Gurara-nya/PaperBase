@@ -242,6 +242,7 @@ class _DetailState extends ConsumerState<_Detail> {
           children: [
             Expanded(
               child: FilledButton.icon(
+                style: const ButtonStyle(minimumSize: Size(0, 44)),
                 onPressed: paper.hasFile
                     ? () => readPaper(context, ref, paper.id)
                     : null,
@@ -255,6 +256,7 @@ class _DetailState extends ConsumerState<_Detail> {
               ),
             ),
             TonalButton(
+              size: TonalButtonSize.bar,
               glyph: PaperGlyphs.quote,
               label: '引用',
               onPressed: () => copyCitations(ref, [

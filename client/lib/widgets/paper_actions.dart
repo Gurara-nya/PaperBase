@@ -13,6 +13,7 @@ import '../app/window.dart';
 import '../data/agent_workspace.dart';
 import '../data/backend.dart';
 import '../data/citation.dart';
+import '../data/identifiers.dart';
 import '../data/importer.dart';
 import '../data/lumina_bridge.dart';
 import '../data/pdf_source.dart';
@@ -34,6 +35,7 @@ List<PopupMenuItem> paperMenuItems(
   final library = ref.read(libraryProvider);
   final notifier = ref.read(libraryProvider.notifier);
   final one = papers.length == 1 ? papers.first : null;
+  final link = one == null ? null : PaperIdentifier.of(one)?.link;
   final ids = [for (final paper in papers) paper.id];
   final starred = papers.every((paper) => paper.starred);
   return [
@@ -115,6 +117,21 @@ List<PopupMenuItem> paperMenuItems(
             label: style.label,
             checked: ref.read(settingsProvider).citationStyle == style,
             onPressed: () => copyCitations(ref, papers, style),
+          ),
+        PopupMenuItem(
+          label: 'Markdown 文献清单',
+          section: const PopupMenuSection(),
+          glyph: AppGlyphs.copy,
+          onPressed: () => copyText(
+            markdownReadingList(papers),
+            message: '已复制 ${papers.length} 篇文献的 Markdown 清单',
+          ),
+        ),
+        if (link != null)
+          PopupMenuItem(
+            label: '复制出版链接',
+            glyph: AppGlyphs.link,
+            onPressed: () => copyText(link.toString(), message: '已复制出版链接'),
           ),
       ],
     ),
@@ -305,31 +322,32 @@ Future<bool> launchInLumina(
     page: page,
     quote: quote,
     nativeHighlights: nativeMarks,
-    onSavedInLumina: ({
-      required newDigest,
-      required newBytes,
-      required luminaHighlights,
-    }) {
-      final changed = notifier.syncEmbeddedHighlights(
-        paper.id,
-        luminaHighlights,
-        newDigest: newDigest,
-        newBytes: newBytes,
-        replaceExistingEmbedded: true,
-      );
-      ref.read(pdfCacheManagerProvider).recordLocalPdf(
-        paperId: paper.id,
-        sha256Hex: newDigest,
-        bytes: newBytes,
-      );
-      unawaited(ref.read(nasSyncProvider.notifier).queuePdfUpload(paper.id));
-      if (changed > 0) {
-        showMessage(
-          '已同步 Lumina PDF 的 ${luminaHighlights.length} 条批注',
-          level: BannerLevel.success,
-        );
-      }
-    },
+    onSavedInLumina:
+        ({required newDigest, required newBytes, required luminaHighlights}) {
+          final changed = notifier.syncEmbeddedHighlights(
+            paper.id,
+            luminaHighlights,
+            newDigest: newDigest,
+            newBytes: newBytes,
+            replaceExistingEmbedded: true,
+          );
+          ref
+              .read(pdfCacheManagerProvider)
+              .recordLocalPdf(
+                paperId: paper.id,
+                sha256Hex: newDigest,
+                bytes: newBytes,
+              );
+          unawaited(
+            ref.read(nasSyncProvider.notifier).queuePdfUpload(paper.id),
+          );
+          if (changed > 0) {
+            showMessage(
+              '已同步 Lumina PDF 的 ${luminaHighlights.length} 条批注',
+              level: BannerLevel.success,
+            );
+          }
+        },
   );
   if (!opened) {
     showMessage(
@@ -344,7 +362,9 @@ Future<bool> launchInLumina(
     paper.id,
     (own) => own.copyWith(
       openedAt: DateTime.now(),
-      reading: own.reading == ReadState.unread ? ReadState.reading : own.reading,
+      reading: own.reading == ReadState.unread
+          ? ReadState.reading
+          : own.reading,
     ),
   );
   return true;
@@ -371,7 +391,9 @@ Future<void> syncPdfAnnotations(WidgetRef ref, Paper paper) async {
 Future<void> forceRefreshPaperFromNas(WidgetRef ref, Paper paper) async {
   showMessage('正在从 NAS 强制重拉最新 PDF…');
   try {
-    final ok = await ref.read(nasSyncProvider.notifier).forcePullPaperPdf(paper);
+    final ok = await ref
+        .read(nasSyncProvider.notifier)
+        .forcePullPaperPdf(paper);
     if (ok) {
       showMessage('已从 NAS 强制拉取并更新本地缓存', level: BannerLevel.success);
     } else {
@@ -547,8 +569,9 @@ Future<void> openFolder(String path) => Platform.isWindows
     : Process.start(Platform.isMacOS ? 'open' : 'xdg-open', [path]);
 
 Future<void> openSource(Paper paper) => launchUrl(
-  paper.doi.isNotEmpty
-      ? Uri.https('doi.org', '/${paper.doi}')
-      : Uri.https('arxiv.org', '/abs/${paper.arxiv}'),
+  PaperIdentifier.of(paper)?.link ??
+      (paper.doi.isNotEmpty
+          ? Uri.https('doi.org', '/${paper.doi}')
+          : Uri.https('arxiv.org', '/abs/${paper.arxiv}')),
   mode: LaunchMode.externalApplication,
 );
