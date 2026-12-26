@@ -9,9 +9,11 @@ import '../../app/messages.dart';
 import '../../model/model.dart';
 import '../../state/state.dart';
 import '../../ui/ui.dart';
-import '../../widgets/marks.dart';
+import '../../widgets/ai_quick_bar.dart';
 import '../../widgets/blocks.dart';
+import '../../widgets/marks.dart';
 import '../../widgets/passages.dart';
+import '../../widgets/voice_mic_button.dart';
 import '../tools/ai_settings_page.dart' show showAiSetupDialog;
 
 const _starters = ['用了什么方法？', '主要结果是什么？', '有哪些局限？', '数据规模有多大？'];
@@ -98,66 +100,77 @@ class _ReaderChatState extends ConsumerState<ReaderChat> {
           ),
         ),
         Padding(
-          padding: EdgeInsets.fromLTRB(12, 0, 12, context.bottomInset + 12),
-          child: FieldPlate(
-            focusNode: _focus,
-            child: DecoratedBox(
-              decoration: ShapeDecoration(
-                color: SurfaceLevel.card.colorOf(colorScheme),
-                shape: AppShape.all(22),
+          padding: EdgeInsets.fromLTRB(12, 4, 12, context.bottomInset + 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 8,
+            children: [
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 4),
+                child: AiQuickBar(target: AiQuickTarget.qa),
               ),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 6, 4),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  spacing: 6,
-                  children: [
-                    Expanded(
-                      // A single line stands level with the button.
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          minHeight: math.max(
-                            Card.minimumSize.height,
-                            Card.tapTargetOf(context).height,
-                          ),
-                        ),
-                        child: Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          heightFactor: 1,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 8),
-                            child: SpringSize(
-                              child: CallbackShortcuts(
-                                bindings: {
-                                  const SingleActivator(
-                                    LogicalKeyboardKey.enter,
-                                  ): _send,
-                                },
-                                child: TextField(
-                                  controller: _controller,
-                                  focusNode: _focus,
-                                  minLines: 1,
-                                  maxLines: 5,
-                                  style: AppTextStyle.subheadline.of(context),
-                                  decoration: const InputDecoration.collapsed(
-                                    hintText: '问这篇论文',
+              FieldPlate(
+                focusNode: _focus,
+                child: DecoratedBox(
+                  decoration: ShapeDecoration(
+                    color: SurfaceLevel.card.colorOf(colorScheme),
+                    shape: AppShape.all(22),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 6, 4),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      spacing: 4,
+                      children: [
+                        Expanded(
+                          // A single line stands level with the button.
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              minHeight: math.max(
+                                Card.minimumSize.height,
+                                Card.tapTargetOf(context).height,
+                              ),
+                            ),
+                            child: Align(
+                              alignment: AlignmentDirectional.centerStart,
+                              heightFactor: 1,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 8),
+                                child: SpringSize(
+                                  child: CallbackShortcuts(
+                                    bindings: {
+                                      const SingleActivator(
+                                        LogicalKeyboardKey.enter,
+                                      ): _send,
+                                    },
+                                    child: TextField(
+                                      controller: _controller,
+                                      focusNode: _focus,
+                                      minLines: 1,
+                                      maxLines: 5,
+                                      style: AppTextStyle.subheadline.of(context),
+                                      decoration: const InputDecoration.collapsed(
+                                        hintText: '问这篇论文（支持语音输入）',
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
                           ),
                         ),
-                      ),
+                        VoiceMicButton(controller: _controller),
+                        IconButton.filled(
+                          tooltip: '提问',
+                          onPressed: busy ? null : _send,
+                          icon: const GlyphIcon(AppGlyphs.arrowUp, size: 18),
+                        ),
+                      ],
                     ),
-                    IconButton.filled(
-                      tooltip: '提问',
-                      onPressed: busy ? null : _send,
-                      icon: const GlyphIcon(AppGlyphs.arrowUp, size: 18),
-                    ),
-                  ],
+                  ),
                 ),
               ),
-            ),
+            ],
           ),
         ),
       ],

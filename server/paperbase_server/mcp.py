@@ -378,8 +378,40 @@ MCP_TOOLS: list[dict[str, Any]] = [
                         "required": ["text", "evidence"],
                     },
                 },
+                "ties": {
+                    "type": "array",
+                    "description": "本篇与库内其他论文的直接对比/承继/同试验关系：[{to, note}]",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "to": {"type": "string", "description": "关联目标论文 ID"},
+                            "note": {"type": "string", "description": "两篇论文的具体物理/数据关联说明"},
+                        },
+                        "required": ["to", "note"],
+                    },
+                },
             },
             "required": ["paper_id"],
+        },
+    },
+    {
+        "name": "rebuild_knowledge_graph",
+        "description": (
+            "全局重构或批量更新跨论文知识图谱（概念本体 concepts、概念有向关系 links、"
+            "跨论文科学论断 claims 及论文间关联 ties）。所有论断的 evidence 引句均会逐字对照各篇原文核验。"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "replace_all": {
+                    "type": "boolean",
+                    "description": "true 表示清空旧的 concepts/links/claims/ties 并用本次重构结果原子替换；false 表示增量合并",
+                },
+                "concepts": {"type": "array", "items": {"type": "object"}},
+                "links": {"type": "array", "items": {"type": "object"}},
+                "claims": {"type": "array", "items": {"type": "object"}},
+                "ties": {"type": "array", "items": {"type": "object"}},
+            },
         },
     },
     {
@@ -596,6 +628,8 @@ class PaperBaseMcpHandler:
             return self._tool_get_claim(args), False
         if name == "save_paper_knowledge":
             return self._tool_save_knowledge(args, actor=actor)
+        if name == "rebuild_knowledge_graph":
+            return self._tool_rebuild_knowledge_graph(args, actor=actor)
         if name in ("update_paper_note", "add_note"):
             return self._tool_update_note(args, actor=actor)
         if name == "submit_review":
@@ -1253,10 +1287,48 @@ class PaperBaseMcpHandler:
             new_abstract = str(meta.get("abstract", "")).strip() or prow["abstract"]
             existing_tags = json.loads(prow["tags_json"])
             if isinstance(meta.get("tags"), list):
-                for t in meta["tags"]:
-                    ts_clean = str(t).strip()
-                    if ts_clean and ts_clean not in existing_tags:
-                        existing_tags.append(ts_clean)
+                if meta.get("replace_tags"):
+                    existing_tags = [str(t).strip() for t in meta["tags"] if str(t).strip()]
+                else:
+                    for t in meta["tags"]:
+                        ts_clean = str(t).strip()
+                        if ts_clean and ts_clean not in existing_tags:
+                            existing_tags.append(ts_clean)
+
+            existing_cols = json.loads(prow["collections_json"])
+            if isinstance(meta.get("collections"), list) and meta["collections"]:
+                valid_col_ids = {
+                    r["id"] for r in conn.execute("SELECT id FROM collections WHERE deleted=0")
+                }
+                picked_cols = [str(c).strip() for c in meta["collections"] if str(c).strip() in valid_col_ids]
+                if picked_cols:
+                    existing_cols = picked_cols
+
+            verified_ties = 0
+            raw_ties = args.get("ties")
+            if isinstance(raw_ties, list):
+                valid_pids = {
+                    r["id"] for r in conn.execute("SELECT id FROM papers WHERE deleted=0")
+                }
+                if not merge_items:
+                    conn.execute("DELETE FROM paper_ties WHERE from_id=?", (pid,))
+                for tie in raw_ties:
+                    if not isinstance(tie, dict):
+                        continue
+                    to_id = str(tie.get("to") or tie.get("to_id") or "").strip()
+                    tnote = str(tie.get("note", "")).strip()
+                    if to_id and to_id != pid and to_id in valid_pids and tnote:
+                        conn.execute(
+                            """
+                            INSERT OR REPLACE INTO paper_ties (from_id, to_id, note, updated_at, revision)
+                            VALUES (?, ?, ?, ?, 1)
+                            """,
+                            (pid, to_id, tnote, ts),
+                        )
+                        verified_ties += 1
+
+            has_pdf = int(prow["bytes"] or 0) > 0 or bool(pages_by_num)
+            new_state = "ready" if has_pdf else "noFile"
 
             last_seq = self.db._record_event(
                 conn,
@@ -1276,8 +1348,8 @@ class PaperBaseMcpHandler:
                 """
                 UPDATE papers
                 SET title=?, authors_json=?, year=?, venue=?, doi=?, arxiv=?,
-                    abstract=?, summary=?, note=?, tags_json=?,
-                    state='ready', state_note='', updated_at=?, revision=?
+                    abstract=?, summary=?, note=?, tags_json=?, collections_json=?,
+                    state=?, state_note='', updated_at=?, revision=?
                 WHERE id=?
                 """,
                 (
@@ -1291,6 +1363,8 @@ class PaperBaseMcpHandler:
                     new_summary,
                     new_note,
                     json.dumps(existing_tags, ensure_ascii=False),
+                    json.dumps(existing_cols, ensure_ascii=False),
+                    new_state,
                     ts,
                     last_seq,
                     pid,
@@ -1305,12 +1379,218 @@ class PaperBaseMcpHandler:
             "status": "saved",
             "paper_id": pid,
             "seq": last_seq,
+            "state": new_state,
             "summary_chars": len(new_summary),
             "note_chars": len(new_note),
             "verified_items": len(verified_items),
             "verified_claims": verified_claims,
+            "verified_ties": verified_ties,
             "rejected_items": rejected_items,
             "message": "已通过原文核验并写入 2TB NAS SQLite 数据库，所有在线设备将实时收到同步更新。",
+        }, False
+
+    def _tool_rebuild_knowledge_graph(
+        self,
+        args: dict[str, Any],
+        *,
+        actor: str,
+    ) -> tuple[dict[str, Any], bool]:
+        replace_all = bool(args.get("replace_all", True))
+        raw_concepts = args.get("concepts") if isinstance(args.get("concepts"), list) else []
+        raw_links = args.get("links") if isinstance(args.get("links"), list) else []
+        raw_claims = args.get("claims") if isinstance(args.get("claims"), list) else []
+        raw_ties = args.get("ties") if isinstance(args.get("ties"), list) else []
+
+        with self.db._write_lock:
+            conn = self.db._conn()
+            ts = now_iso()
+            valid_pids = {
+                r["id"] for r in conn.execute("SELECT id FROM papers WHERE deleted=0")
+            }
+            page_cache: dict[str, dict[int, str]] = {}
+
+            def get_pages(target_pid: str) -> dict[int, str]:
+                if target_pid not in page_cache:
+                    page_cache[target_pid] = {
+                        int(r["page_num"]): str(r["text"])
+                        for r in conn.execute(
+                            "SELECT page_num, text FROM paper_pages WHERE paper_id=?",
+                            (target_pid,),
+                        )
+                    }
+                return page_cache[target_pid]
+
+            # Pre-verify claims before wiping old tables if replace_all is requested
+            prepared_claims: list[tuple[str, str, str, list[dict[str, Any]]]] = []
+            rejected_evidence: list[dict[str, Any]] = []
+            total_verified_evidence = 0
+
+            for idx, cl in enumerate(raw_claims, 1):
+                if not isinstance(cl, dict):
+                    continue
+                cl_text = str(cl.get("text", "")).strip()
+                if not cl_text:
+                    continue
+                cl_topic = str(cl.get("topic", "")).strip()
+                cid = str(cl.get("id", "")).strip() or f"claim-{idx:03d}"
+                evs_verified: list[dict[str, Any]] = []
+                for ev in cl.get("evidence") or []:
+                    if not isinstance(ev, dict):
+                        continue
+                    ev_pid = str(ev.get("paperId") or ev.get("paper_id") or "").strip()
+                    ev_q = str(ev.get("quote", "")).strip()
+                    ev_pg = int(ev.get("page", 1) or 1)
+                    if not ev_pid or ev_pid not in valid_pids or not ev_q:
+                        rejected_evidence.append(
+                            {"claim_id": cid, "paper_id": ev_pid, "page": ev_pg, "reason": "无效 paper_id 或空 quote"}
+                        )
+                        continue
+                    hit = verify_quote_across_pages(get_pages(ev_pid), ev_q, ev_pg)
+                    if hit is None:
+                        rejected_evidence.append(
+                            {
+                                "claim_id": cid,
+                                "paper_id": ev_pid,
+                                "page": ev_pg,
+                                "quote": ev_q[:120],
+                                "reason": "原文未逐字匹配该引句",
+                            }
+                        )
+                        continue
+                    stance = str(ev.get("stance", "supports")).strip().lower()
+                    if stance not in ("supports", "qualifies", "refutes"):
+                        stance = "supports"
+                    evs_verified.append(
+                        {
+                            "paperId": ev_pid,
+                            "stance": stance,
+                            "note": str(ev.get("note", "")).strip(),
+                            "page": hit[0],
+                            "section": str(ev.get("section", "")).strip(),
+                            "quote": hit[1],
+                        }
+                    )
+                if evs_verified:
+                    prepared_claims.append((cid, cl_text, cl_topic, evs_verified))
+                    total_verified_evidence += len(evs_verified)
+
+            if replace_all:
+                if raw_concepts:
+                    conn.execute("DELETE FROM concepts")
+                if raw_links:
+                    conn.execute("DELETE FROM concept_links")
+                if prepared_claims:
+                    conn.execute("DELETE FROM claims")
+                if raw_ties:
+                    conn.execute("DELETE FROM paper_ties")
+
+            concepts_written = 0
+            for c in raw_concepts:
+                if not isinstance(c, dict):
+                    continue
+                cname = str(c.get("name", "")).strip()
+                cid = _slugify_concept(str(c.get("id", "")), str(c.get("english") or cname))
+                if cid and cname:
+                    conn.execute(
+                        """
+                        INSERT OR REPLACE INTO concepts (id, name, english, definition, aliases_json, updated_at, revision)
+                        VALUES (?, ?, ?, ?, ?, ?, 1)
+                        """,
+                        (
+                            cid,
+                            cname,
+                            str(c.get("english", "")).strip(),
+                            str(c.get("definition", "")).strip(),
+                            json.dumps([str(a).strip() for a in (c.get("aliases") or []) if str(a).strip()], ensure_ascii=False),
+                            ts,
+                        ),
+                    )
+                    concepts_written += 1
+
+            known_cids = {r["id"] for r in conn.execute("SELECT id FROM concepts")}
+            # Also auto-ensure any concept ID referenced by knowledge_items is present in concepts
+            for r in conn.execute("SELECT DISTINCT concepts_json FROM knowledge_items WHERE deleted=0"):
+                for ref_cid in json.loads(r["concepts_json"]):
+                    scid = _slugify_concept(str(ref_cid), str(ref_cid))
+                    if scid and scid not in known_cids:
+                        conn.execute(
+                            """
+                            INSERT OR IGNORE INTO concepts (id, name, english, definition, aliases_json, updated_at, revision)
+                            VALUES (?, ?, ?, '', '[]', ?, 1)
+                            """,
+                            (scid, scid, scid.replace("-", " "), ts),
+                        )
+                        known_cids.add(scid)
+
+            links_written = 0
+            for link in raw_links:
+                if not isinstance(link, dict):
+                    continue
+                f_id = _slugify_concept(str(link.get("from", "")), "")
+                t_id = _slugify_concept(str(link.get("to", "")), "")
+                lbl = str(link.get("label", "")).strip()
+                if f_id and t_id and f_id != t_id and lbl and f_id in known_cids and t_id in known_cids:
+                    conn.execute(
+                        """
+                        INSERT OR REPLACE INTO concept_links (from_id, to_id, label, updated_at, revision)
+                        VALUES (?, ?, ?, ?, 1)
+                        """,
+                        (f_id, t_id, lbl, ts),
+                    )
+                    links_written += 1
+
+            for cid, cl_text, cl_topic, evs in prepared_claims:
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO claims (id, text, topic, evidence_json, updated_at, revision)
+                    VALUES (?, ?, ?, ?, ?, 1)
+                    """,
+                    (cid, cl_text, cl_topic, json.dumps(evs, ensure_ascii=False), ts),
+                )
+
+            ties_written = 0
+            for tie in raw_ties:
+                if not isinstance(tie, dict):
+                    continue
+                f_id = str(tie.get("from") or tie.get("from_id") or "").strip()
+                t_id = str(tie.get("to") or tie.get("to_id") or "").strip()
+                tnote = str(tie.get("note", "")).strip()
+                if f_id and t_id and f_id != t_id and f_id in valid_pids and t_id in valid_pids and tnote:
+                    conn.execute(
+                        """
+                        INSERT OR REPLACE INTO paper_ties (from_id, to_id, note, updated_at, revision)
+                        VALUES (?, ?, ?, ?, 1)
+                        """,
+                        (f_id, t_id, tnote, ts),
+                    )
+                    ties_written += 1
+
+            last_seq = self.db._record_event(
+                conn,
+                paper_id="",
+                entity_type="knowledge",
+                entity_id="global-graph",
+                action="rebuild_graph",
+                summary=(
+                    f"重构全局知识图谱（{concepts_written} 个概念、{links_written} 条概念关系、"
+                    f"{len(prepared_claims)} 条跨篇论断、{ties_written} 条文献关联）"
+                ),
+                actor=actor,
+                ts=ts,
+            )
+            conn.commit()
+            self.db._export_knowledge_json(conn)
+
+        self.db._notify_listeners(last_seq)
+        return {
+            "status": "rebuilt",
+            "seq": last_seq,
+            "concepts_written": concepts_written,
+            "links_written": links_written,
+            "claims_written": len(prepared_claims),
+            "verified_evidence_count": total_verified_evidence,
+            "ties_written": ties_written,
+            "rejected_evidence": rejected_evidence,
         }, False
 
     def _tool_update_note(

@@ -8,8 +8,10 @@ import '../../app/messages.dart';
 import '../../model/model.dart';
 import '../../state/state.dart';
 import '../../ui/ui.dart';
+import '../../widgets/ai_quick_bar.dart';
 import '../../widgets/blocks.dart';
 import '../../widgets/marks.dart';
+import '../../widgets/voice_mic_button.dart';
 import '../tools/ai_settings_page.dart' show showAiSetupDialog;
 
 /// Built-in AI translation tab inside the Reader sidebar (sharing Lumina PDF's
@@ -177,9 +179,13 @@ class _ReaderTranslateState extends ConsumerState<ReaderTranslate> {
                       ),
                     ),
               ),
-              Chip(
-                label: hasKey ? settings.effectiveAiModel : '配置 API Key',
-                onPressed: () => unawaited(showAiSetupDialog(context, ref)),
+              AiQuickBar(
+                target: AiQuickTarget.translation,
+                onChanged: () {
+                  if (_sourceCtrl.text.trim().isNotEmpty) {
+                    _runTranslate(force: true);
+                  }
+                },
               ),
             ],
           ),
@@ -225,6 +231,7 @@ class _ReaderTranslateState extends ConsumerState<ReaderTranslate> {
                                 .copyWith(color: colorScheme.onSurfaceVariant),
                           ),
                         const Spacer(),
+                        VoiceMicButton(controller: _sourceCtrl),
                         if (_sourceCtrl.text.isNotEmpty || job.source.isNotEmpty)
                           TextAction(
                             '清空',

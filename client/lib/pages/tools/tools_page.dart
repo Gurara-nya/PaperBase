@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../data/app_updater.dart';
 import '../../data/backend.dart';
 import '../../data/importer.dart';
 import '../../state/state.dart';
@@ -42,6 +43,7 @@ class ToolsPage extends ConsumerWidget {
     final hasAiKey = ref.watch(
       aiApiKeyProvider.select((k) => k.trim().isNotEmpty),
     );
+    final updateState = ref.watch(appUpdaterProvider);
     final keys = library.keys.where((key) => key.enabled).length;
     Widget value(String text) => _Value(text);
     return Scaffold(
@@ -168,7 +170,12 @@ class ToolsPage extends ConsumerWidget {
               ),
               ListItem.open(
                 leading: const GlyphIcon(AppGlyphs.info),
-                title: const Text('关于'),
+                title: const Text('关于与软件更新'),
+                trailing: value(
+                  updateState.hasUpdate
+                      ? '可更新至 v${updateState.latestVersion}'
+                      : 'v$kCurrentAppVersion',
+                ),
                 widget: const AboutPage(),
               ),
             ],

@@ -157,6 +157,10 @@ class AppSettings {
     this.aiBaseUrl = defaultAiBaseUrl,
     this.aiModel = defaultAiModel,
     this.aiQaModel = '',
+    this.qaThinkingLevel = AiThinkingLevel.medium,
+    this.translateThinkingLevel = AiThinkingLevel.off,
+    this.aiVoiceModel = defaultAiVoiceModel,
+    this.aiCachedModels = const [],
     this.aiProxyMode = AiProxyMode.system,
     this.aiProxy = '',
     this.translateTarget = TranslationLanguage.zhHans,
@@ -170,6 +174,7 @@ class AppSettings {
 
   static const defaultAiBaseUrl = 'https://api.openai.com/v1';
   static const defaultAiModel = 'gpt-5.4-mini';
+  static const defaultAiVoiceModel = 'gpt-4o-mini-transcribe';
   static const maxGlossaryTermsPerRequest = 40;
 
   factory AppSettings.fromJson(Json json) => AppSettings(
@@ -213,6 +218,18 @@ class AppSettings {
     aiBaseUrl: json.str('aiBaseUrl', defaultAiBaseUrl),
     aiModel: json.str('aiModel', defaultAiModel),
     aiQaModel: json.str('aiQaModel'),
+    qaThinkingLevel: json.choice(
+      'qaThinkingLevel',
+      AiThinkingLevel.values,
+      AiThinkingLevel.medium,
+    ),
+    translateThinkingLevel: json.choice(
+      'translateThinkingLevel',
+      AiThinkingLevel.values,
+      AiThinkingLevel.off,
+    ),
+    aiVoiceModel: json.str('aiVoiceModel', defaultAiVoiceModel),
+    aiCachedModels: json.strings('aiCachedModels'),
     aiProxyMode: json.choice(
       'aiProxyMode',
       AiProxyMode.values,
@@ -293,6 +310,10 @@ class AppSettings {
 
   /// Optional dedicated model for Q&A (empty = reuse [aiModel]).
   final String aiQaModel;
+  final AiThinkingLevel qaThinkingLevel;
+  final AiThinkingLevel translateThinkingLevel;
+  final String aiVoiceModel;
+  final List<String> aiCachedModels;
   final AiProxyMode aiProxyMode;
   final String aiProxy;
   final TranslationLanguage translateTarget;
@@ -340,6 +361,10 @@ class AppSettings {
     String? aiBaseUrl,
     String? aiModel,
     String? aiQaModel,
+    AiThinkingLevel? qaThinkingLevel,
+    AiThinkingLevel? translateThinkingLevel,
+    String? aiVoiceModel,
+    List<String>? aiCachedModels,
     AiProxyMode? aiProxyMode,
     String? aiProxy,
     TranslationLanguage? translateTarget,
@@ -382,6 +407,11 @@ class AppSettings {
     aiBaseUrl: aiBaseUrl ?? this.aiBaseUrl,
     aiModel: aiModel ?? this.aiModel,
     aiQaModel: aiQaModel ?? this.aiQaModel,
+    qaThinkingLevel: qaThinkingLevel ?? this.qaThinkingLevel,
+    translateThinkingLevel:
+        translateThinkingLevel ?? this.translateThinkingLevel,
+    aiVoiceModel: aiVoiceModel ?? this.aiVoiceModel,
+    aiCachedModels: aiCachedModels ?? this.aiCachedModels,
     aiProxyMode: aiProxyMode ?? this.aiProxyMode,
     aiProxy: aiProxy ?? this.aiProxy,
     translateTarget: translateTarget ?? this.translateTarget,
@@ -427,6 +457,10 @@ class AppSettings {
     'aiBaseUrl': aiBaseUrl,
     'aiModel': aiModel,
     'aiQaModel': aiQaModel,
+    'qaThinkingLevel': qaThinkingLevel.name,
+    'translateThinkingLevel': translateThinkingLevel.name,
+    'aiVoiceModel': aiVoiceModel,
+    'aiCachedModels': aiCachedModels,
     'aiProxyMode': aiProxyMode.name,
     'aiProxy': aiProxy,
     'translateTarget': translateTarget.name,
@@ -450,6 +484,9 @@ class AppSettings {
 
   String get effectiveAiQaModel =>
       aiQaModel.trim().isEmpty ? effectiveAiModel : aiQaModel.trim();
+
+  String get effectiveAiVoiceModel =>
+      aiVoiceModel.trim().isEmpty ? defaultAiVoiceModel : aiVoiceModel.trim();
 
   TranslationLanguage targetLanguageFor(String text) =>
       translateTarget.writes(text) && translateSecondary != translateTarget

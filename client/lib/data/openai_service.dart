@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import '../model/model.dart';
 import 'settings.dart';
@@ -350,7 +351,7 @@ class OpenAiService {
   HttpClient _buildClient(OpenAiEndpoint endpoint) => HttpClient()
     ..connectionTimeout = connectTimeout
     ..idleTimeout = const Duration(seconds: 15)
-    ..userAgent = 'PaperBase/0.5.0'
+    ..userAgent = 'PaperBase/0.6.0'
     ..findProxy = endpoint.proxyDirective;
 
   /// Newer GPT-5.x / GPT-6.x models support `reasoning_effort: 'none'` for
@@ -359,12 +360,19 @@ class OpenAiService {
   static bool supportsNoReasoningFastPath(String model) =>
       RegExp(r'^(gpt-5\.\d|gpt-[6-9])', caseSensitive: false).hasMatch(model);
 
-  /// Streams delta tokens from `POST /v1/chat/completions`.
+  /// Streams delta tokens from `POST /v1/chat/completions`, negotiating
+  /// [thinkingLevel] (`reasoning_effort`) gracefully with automatic downgrade
+  /// if a third-party relay or non-reasoning model rejects the parameter.
   Stream<String> streamChat({
     required OpenAiEndpoint endpoint,
     required List<Map<String, String>> messages,
     bool fastNoReasoning = false,
+    AiThinkingLevel thinkingLevel = AiThinkingLevel.auto,
   }) {
+    final resolvedLevel =
+        (thinkingLevel == AiThinkingLevel.auto && fastNoReasoning)
+        ? AiThinkingLevel.off
+        : thinkingLevel;
     late final StreamController<String> out;
     HttpClient? client;
     StreamSubscription<String>? lineSub;
@@ -393,8 +401,12 @@ class OpenAiService {
         );
       }
       final uri = endpoint.resolve('chat/completions');
-      var sendNoReasoning =
-          fastNoReasoning && supportsNoReasoningFastPath(endpoint.model);
+      String? effortParam = switch (resolvedLevel) {
+        AiThinkingLevel.off =>
+          supportsNoReasoningFastPath(endpoint.model) ? 'none' : null,
+        AiThinkingLevel.auto => null,
+        _ => resolvedLevel.apiEffort,
+      };
       HttpClientResponse response;
 
       while (true) {
@@ -413,7 +425,8 @@ class OpenAiService {
         final bodyMap = <String, Object?>{
           'model': endpoint.model,
           'stream': true,
-          if (sendNoReasoning) 'reasoning_effort': 'none',
+          if (effortParam != null && effortParam.isNotEmpty)
+            'reasoning_effort': effortParam,
           'messages': messages,
         };
         req.add(utf8.encode(jsonEncode(bodyMap)));
@@ -425,11 +438,17 @@ class OpenAiService {
           break;
         }
         final errBody = await _readBounded(response);
-        if (sendNoReasoning &&
-            response.statusCode == 400 &&
-            errBody.toLowerCase().contains('reasoning')) {
+        final errLower = errBody.toLowerCase();
+        if (effortParam != null &&
+            (response.statusCode == 400 || response.statusCode == 422) &&
+            (errLower.contains('reasoning') ||
+                errLower.contains('effort') ||
+                errLower.contains('unrecognized') ||
+                errLower.contains('unsupported') ||
+                errLower.contains('unknown parameter'))) {
           client!.close(force: true);
-          sendNoReasoning = false;
+          // Downgrade `xhigh` -> `high` once before omitting `reasoning_effort`
+          effortParam = effortParam == 'xhigh' ? 'high' : null;
           continue;
         }
         throw httpFailure(response.statusCode, errBody, endpoint.model);
@@ -565,6 +584,125 @@ class OpenAiService {
     } on Object catch (e) {
       return e is AiServiceException ? e : describeError(e, endpoint);
     }
+  }
+
+  /// Transcribes a 16 kHz mono WAV audio buffer via `POST /v1/audio/transcriptions`
+  /// (`gpt-4o-mini-transcribe` with automatic fallback to `whisper-1` for
+  /// third-party OpenAI-compatible gateways).
+  Future<String> transcribeAudioWav({
+    required OpenAiEndpoint endpoint,
+    required Uint8List wavBytes,
+    String voiceModel = AppSettings.defaultAiVoiceModel,
+    String prompt = '',
+  }) async {
+    if (endpoint.apiKey.trim().isEmpty) {
+      throw const AiServiceException(
+        AiFailureKind.notConfigured,
+        '请先填写全局 API Key 以使用语音输入',
+      );
+    }
+    if (wavBytes.length <= 44) {
+      return '';
+    }
+    final candidates = <String>[
+      voiceModel.trim().isEmpty
+          ? AppSettings.defaultAiVoiceModel
+          : voiceModel.trim(),
+      if (voiceModel.trim() != 'whisper-1') 'whisper-1',
+    ];
+
+    AiServiceException? lastErr;
+    for (final candidate in candidates) {
+      final client = _buildClient(endpoint);
+      try {
+        final boundary =
+            '----PaperBaseVoice${DateTime.now().microsecondsSinceEpoch}';
+        final body = _buildMultipartWav(
+          boundary: boundary,
+          wavBytes: wavBytes,
+          model: candidate,
+          prompt: prompt,
+        );
+        final req = await client.postUrl(
+          endpoint.resolve('audio/transcriptions'),
+        );
+        req.headers
+          ..set(
+            HttpHeaders.authorizationHeader,
+            'Bearer ${endpoint.apiKey.trim()}',
+          )
+          ..set(
+            HttpHeaders.contentTypeHeader,
+            'multipart/form-data; boundary=$boundary',
+          )
+          ..contentLength = body.length;
+        req.add(body);
+        final resp = await req.close().timeout(const Duration(seconds: 30));
+        final respText = await _readBounded(resp);
+        if (resp.statusCode >= 300) {
+          final err = httpFailure(resp.statusCode, respText, candidate);
+          lastErr = err;
+          if ((resp.statusCode == 400 ||
+                  resp.statusCode == 404 ||
+                  resp.statusCode == 422) &&
+              candidate != candidates.last) {
+            continue;
+          }
+          throw err;
+        }
+        final trimmed = respText.trim();
+        if (trimmed.startsWith('{')) {
+          final decoded = jsonDecode(trimmed);
+          if (decoded is Map && decoded['text'] is String) {
+            return (decoded['text'] as String).trim();
+          }
+        }
+        return trimmed;
+      } on Object catch (e) {
+        final mapped = describeError(e, endpoint);
+        lastErr = mapped;
+        if (mapped.kind == AiFailureKind.model &&
+            candidate != candidates.last) {
+          continue;
+        }
+        rethrow;
+      } finally {
+        client.close(force: true);
+      }
+    }
+    if (lastErr != null) {
+      throw lastErr;
+    }
+    return '';
+  }
+
+  static Uint8List _buildMultipartWav({
+    required String boundary,
+    required Uint8List wavBytes,
+    required String model,
+    required String prompt,
+  }) {
+    final builder = BytesBuilder(copy: false);
+    void writeAscii(String s) => builder.add(utf8.encode(s));
+    void addField(String name, String value) {
+      writeAscii('--$boundary\r\n');
+      writeAscii('Content-Disposition: form-data; name="$name"\r\n\r\n');
+      writeAscii('$value\r\n');
+    }
+
+    addField('model', model);
+    addField('response_format', 'json');
+    if (prompt.trim().isNotEmpty) {
+      addField('prompt', prompt.trim());
+    }
+    writeAscii('--$boundary\r\n');
+    writeAscii(
+      'Content-Disposition: form-data; name="file"; filename="speech.wav"\r\n',
+    );
+    writeAscii('Content-Type: audio/wav\r\n\r\n');
+    builder.add(wavBytes);
+    writeAscii('\r\n--$boundary--\r\n');
+    return builder.takeBytes();
   }
 
   static List<String> rankModels(Iterable<String> ids) {

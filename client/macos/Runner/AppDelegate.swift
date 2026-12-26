@@ -1,3 +1,4 @@
+import AVFoundation
 import Cocoa
 import FlutterMacOS
 
@@ -7,6 +8,9 @@ final class PaperBaseFileOpener {
   private var channel: FlutterMethodChannel?
   private var ready = false
   private var pending: [String] = []
+  private var recorder: AVAudioRecorder?
+  private var recordingUrl: URL?
+  private var readOffset: UInt64 = 44
 
   private init() {}
 
@@ -17,15 +21,101 @@ final class PaperBaseFileOpener {
         result(nil)
         return
       }
-      if call.method == "ready" {
+      switch call.method {
+      case "ready":
         self.ready = true
         result(nil)
         self.flush()
-      } else {
+      case "startVoiceCapture":
+        self.startVoiceCapture(result: result)
+      case "pollVoiceCapture":
+        result(self.pollVoiceCapture())
+      case "stopVoiceCapture":
+        result(self.stopVoiceCapture())
+      default:
         result(FlutterMethodNotImplemented)
       }
     }
     self.channel = ch
+  }
+
+  private func startVoiceCapture(result: @escaping FlutterResult) {
+    AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
+      DispatchQueue.main.async {
+        guard let self = self, granted else {
+          result(false)
+          return
+        }
+        _ = self.stopVoiceCapture()
+        let url = FileManager.default.temporaryDirectory
+          .appendingPathComponent("paperbase_voice_\(UUID().uuidString).wav")
+        let settings: [String: Any] = [
+          AVFormatIDKey: Int(kAudioFormatLinearPCM),
+          AVSampleRateKey: 16000.0,
+          AVNumberOfChannelsKey: 1,
+          AVLinearPCMBitDepthKey: 16,
+          AVLinearPCMIsBigEndianKey: false,
+          AVLinearPCMIsFloatKey: false,
+        ]
+        do {
+          let rec = try AVAudioRecorder(url: url, settings: settings)
+          rec.isMeteringEnabled = true
+          guard rec.prepareToRecord(), rec.record() else {
+            result(false)
+            return
+          }
+          self.recorder = rec
+          self.recordingUrl = url
+          self.readOffset = 44
+          result(true)
+        } catch {
+          result(false)
+        }
+      }
+    }
+  }
+
+  private func pollVoiceCapture() -> [String: Any] {
+    guard let rec = recorder, rec.isRecording else {
+      return ["pcm": FlutterStandardTypedData(bytes: Data()), "level": 0.0]
+    }
+    rec.updateMeters()
+    let db = Double(rec.averagePower(forChannel: 0))
+    let normalized = max(0.0, min(1.0, (db + 50.0) / 45.0))
+    let chunk = readNewPcmBytes()
+    return [
+      "pcm": FlutterStandardTypedData(bytes: chunk),
+      "level": normalized,
+    ]
+  }
+
+  private func stopVoiceCapture() -> FlutterStandardTypedData {
+    recorder?.stop()
+    recorder = nil
+    let tail = readNewPcmBytes()
+    if let url = recordingUrl {
+      try? FileManager.default.removeItem(at: url)
+    }
+    recordingUrl = nil
+    readOffset = 44
+    return FlutterStandardTypedData(bytes: tail)
+  }
+
+  private func readNewPcmBytes() -> Data {
+    guard let url = recordingUrl,
+          let handle = try? FileHandle(forReadingFrom: url) else {
+      return Data()
+    }
+    defer { try? handle.close() }
+    let end = (try? handle.seekToEnd()) ?? 0
+    guard end > readOffset else { return Data() }
+    // Align to 2-byte PCM16 sample frame
+    let available = (end - readOffset) & ~UInt64(1)
+    guard available > 0 else { return Data() }
+    try? handle.seek(toOffset: readOffset)
+    let data = (try? handle.read(upToCount: Int(available))) ?? Data()
+    readOffset += UInt64(data.count)
+    return data
   }
 
   func enqueue(_ paths: [String]) {

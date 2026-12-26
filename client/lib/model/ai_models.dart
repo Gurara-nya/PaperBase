@@ -71,6 +71,37 @@ enum AiProxyMode {
   final String label;
 }
 
+/// Controls whether reasoning / thinking is enabled and at what effort budget.
+enum AiThinkingLevel {
+  off('关', '关闭思考（极速流式直出）', 'none'),
+  auto('默认', '跟随模型默认思考策略', ''),
+  low('低', '轻量思考（Low）', 'low'),
+  medium('中', '均衡思考（Medium）', 'medium'),
+  high('高', '深度思考（High）', 'high'),
+  xhigh('极高', '极限推理（XHigh）', 'xhigh');
+
+  const AiThinkingLevel(this.label, this.detail, this.apiEffort);
+
+  final String label;
+  final String detail;
+  final String apiEffort;
+
+  bool get isEnabled => this != AiThinkingLevel.off;
+}
+
+/// Built-in quick-select model presets merged with dynamically fetched `/models`.
+const kRecommendedAiModels = <String>[
+  'gpt-5.4',
+  'gpt-5.4-mini',
+  'gpt-5.3-codex',
+  'gpt-4.1',
+  'gpt-4.1-mini',
+  'gpt-4o',
+  'gpt-4o-mini',
+  'o4-mini',
+  'o3',
+];
+
 /// A domain term and its required translation (`term = translation`).
 @immutable
 class GlossaryEntry {

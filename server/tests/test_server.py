@@ -388,6 +388,62 @@ class PaperBaseServerTests(unittest.TestCase):
         self.assertIn("## 核心工作", dossier["paper"]["note"])
         self.assertEqual(len(dossier["knowledge_items"]), 2)
 
+        # 5. rebuild_knowledge_graph replaces global ontology & verifies cross-paper claim quotes
+        graph_res = mcp_call(
+            "tools/call",
+            {
+                "name": "rebuild_knowledge_graph",
+                "arguments": {
+                    "replace_all": True,
+                    "concepts": [
+                        {
+                            "id": "tree-microchannel",
+                            "name": "树状分叉微通道",
+                            "english": "Tree-shaped microchannel",
+                            "definition": "仿生分叉液冷流道",
+                        },
+                        {
+                            "id": "pressure-drop",
+                            "name": "流道压降",
+                            "english": "Pressure drop",
+                            "definition": "冷却工质沿程与局部阻力损失",
+                        },
+                    ],
+                    "links": [
+                        {"from": "tree-microchannel", "to": "pressure-drop", "label": "显著降低"}
+                    ],
+                    "claims": [
+                        {
+                            "id": "claim-001",
+                            "topic": "微通道阻力优化",
+                            "text": "树状分叉微通道在中低雷诺数下可显著降低流动压降",
+                            "evidence": [
+                                {
+                                    "paper_id": "p-cfd-01",
+                                    "stance": "supports",
+                                    "page": 2,
+                                    "quote": "在雷诺数 Re = 450 时，树状分叉流道压降降低了 38.4%。",
+                                    "note": "Re=450 实测/仿真结果",
+                                },
+                                {
+                                    "paper_id": "p-cfd-01",
+                                    "stance": "supports",
+                                    "page": 2,
+                                    "quote": "不存在的伪造论断证据句",
+                                },
+                            ],
+                        }
+                    ],
+                },
+            },
+        )["result"]["structuredContent"]
+        self.assertEqual(graph_res["status"], "rebuilt")
+        self.assertEqual(graph_res["concepts_written"], 2)
+        self.assertEqual(graph_res["links_written"], 1)
+        self.assertEqual(graph_res["claims_written"], 1)
+        self.assertEqual(graph_res["verified_evidence_count"], 1)
+        self.assertEqual(len(graph_res["rejected_evidence"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

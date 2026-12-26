@@ -81,7 +81,8 @@ class TranslationNotifier extends Notifier<TranslationJob> {
     List<GlossaryEntry> terms,
   ) {
     final s = ref.read(settingsProvider);
-    return '${s.effectiveAiBaseUrl}|${s.effectiveAiModel}|${target.name}|'
+    return '${s.effectiveAiBaseUrl}|${s.effectiveAiModel}|'
+        '${s.translateThinkingLevel.name}|${target.name}|'
         '${s.translateSecondary.name}|${s.translateInstructions.trim().hashCode}|'
         '${Object.hashAll(terms)}|$source';
   }
@@ -196,7 +197,7 @@ class TranslationNotifier extends Notifier<TranslationJob> {
         .read(openAiServiceProvider)
         .streamChat(
           endpoint: endpoint,
-          fastNoReasoning: true,
+          thinkingLevel: settings.translateThinkingLevel,
           messages: [
             {'role': 'system', 'content': systemPrompt},
             {'role': 'user', 'content': source},
@@ -293,4 +294,88 @@ class TranslationNotifier extends Notifier<TranslationJob> {
 final translationProvider =
     NotifierProvider<TranslationNotifier, TranslationJob>(
       TranslationNotifier.new,
+    );
+
+@immutable
+class AiModelCatalogState {
+  const AiModelCatalogState({
+    this.models = const [],
+    this.loading = false,
+    this.error = '',
+  });
+
+  final List<String> models;
+  final bool loading;
+  final String error;
+}
+
+/// Merged quick-pick model catalog combining dynamically discovered `/models`,
+/// active user-configured models, and [kRecommendedAiModels].
+class AiModelCatalogNotifier extends Notifier<AiModelCatalogState> {
+  @override
+  AiModelCatalogState build() {
+    final settings = ref.watch(settingsProvider);
+    return AiModelCatalogState(models: _merged(settings));
+  }
+
+  static List<String> _merged(dynamic settings) {
+    final seen = <String>{};
+    final out = <String>[];
+    void add(String raw) {
+      final clean = raw.trim();
+      if (clean.isNotEmpty && seen.add(clean)) {
+        out.add(clean);
+      }
+    }
+
+    add(settings.effectiveAiQaModel as String);
+    add(settings.effectiveAiModel as String);
+    for (final m in settings.aiCachedModels as List<String>) {
+      add(m);
+    }
+    for (final m in kRecommendedAiModels) {
+      add(m);
+    }
+    return out;
+  }
+
+  Future<bool> refreshFromEndpoint() async {
+    final apiKey = ref.read(aiApiKeyProvider).trim();
+    final settings = ref.read(settingsProvider);
+    if (apiKey.isEmpty) {
+      state = AiModelCatalogState(
+        models: _merged(settings),
+        error: '请先填写全局 API Key',
+      );
+      return false;
+    }
+    state = AiModelCatalogState(models: state.models, loading: true);
+    try {
+      final endpoint = OpenAiEndpoint.forQa(settings, apiKey);
+      final fetched = await ref.read(openAiServiceProvider).listModels(endpoint);
+      if (!ref.mounted) {
+        return false;
+      }
+      ref
+          .read(settingsProvider.notifier)
+          .change((s) => s.copyWith(aiCachedModels: fetched.take(40).toList()));
+      state = AiModelCatalogState(
+        models: _merged(ref.read(settingsProvider)),
+      );
+      return true;
+    } on Object catch (e) {
+      if (ref.mounted) {
+        state = AiModelCatalogState(
+          models: _merged(ref.read(settingsProvider)),
+          error: '$e',
+        );
+      }
+      return false;
+    }
+  }
+}
+
+final aiModelCatalogProvider =
+    NotifierProvider<AiModelCatalogNotifier, AiModelCatalogState>(
+      AiModelCatalogNotifier.new,
     );

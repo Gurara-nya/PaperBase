@@ -12,10 +12,12 @@ import '../../data/settings.dart';
 import '../../model/model.dart';
 import '../../state/state.dart';
 import '../../ui/ui.dart';
+import '../../widgets/ai_quick_bar.dart';
 import '../../widgets/blocks.dart';
 import '../../widgets/empty.dart';
 import '../../widgets/marks.dart';
 import '../../widgets/passages.dart';
+import '../../widgets/voice_mic_button.dart';
 import '../overview/status_card.dart' show ShareBar;
 import 'claim_card.dart';
 
@@ -143,14 +145,34 @@ class _SearchTabState extends ConsumerState<SearchTab> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              SearchField(
-                controller: _controller,
-                focusNode: _focus,
-                height: 48,
-                fill: SurfaceLevel.card.colorOf(context.colorScheme),
-                hintText: '问一个问题，或输入一个论断来找支持和反对它的原文',
-                onChanged: _handleTyping,
-                onSubmitted: () => unawaited(_search()),
+              Row(
+                spacing: 8,
+                children: [
+                  Expanded(
+                    child: SearchField(
+                      controller: _controller,
+                      focusNode: _focus,
+                      height: 48,
+                      fill: SurfaceLevel.card.colorOf(context.colorScheme),
+                      hintText: '问一个问题，或输入一个论断来找支持和反对它的原文',
+                      onChanged: _handleTyping,
+                      onSubmitted: () => unawaited(_search()),
+                    ),
+                  ),
+                  DecoratedBox(
+                    decoration: ShapeDecoration(
+                      color: SurfaceLevel.card.colorOf(context.colorScheme),
+                      shape: AppShape.all(16),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                      child: VoiceMicButton(
+                        controller: _controller,
+                        onTextInserted: () => _handleTyping(_controller.text),
+                      ),
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 12),
               MotionWrap(
@@ -643,7 +665,11 @@ class _LibraryAiSynthesisCardState
     });
     _sub = ref
         .read(openAiServiceProvider)
-        .streamChat(endpoint: endpoint, messages: messages)
+        .streamChat(
+          endpoint: endpoint,
+          thinkingLevel: settings.qaThinkingLevel,
+          messages: messages,
+        )
         .listen(
           (delta) {
             buf.write(delta);
@@ -684,11 +710,13 @@ class _LibraryAiSynthesisCardState
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 8,
         children: [
-          Row(
+          Wrap(
             spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Pill(label: 'AI 跨文献综合 · $model', glyph: AppGlyphs.sparkle),
-              const Spacer(),
+              const AiQuickBar(target: AiQuickTarget.qa),
               if (_streaming)
                 const SizedBox.square(
                   dimension: 15,

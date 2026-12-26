@@ -1,8 +1,12 @@
 package com.paperbase.paper_base
 
+import android.Manifest
 import android.content.ClipData
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -11,18 +15,23 @@ import android.os.Looper
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.widget.Toast
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.ArrayDeque
 import java.util.concurrent.Executors
+import kotlin.math.sqrt
 
 class MainActivity : FlutterActivity() {
     companion object {
         private const val CHANNEL = "paperbase/platform"
         private const val LUMINA_PACKAGE = "com.luminapdf.lumina_pdf"
+        private const val REQ_RECORD_AUDIO = 4201
     }
 
     private val worker = Executors.newSingleThreadExecutor()
@@ -31,6 +40,14 @@ class MainActivity : FlutterActivity() {
     private var channel: MethodChannel? = null
     private var ready = false
     private var delivering = false
+
+    private val audioLock = Any()
+    private val pcmBuffer = ByteArrayOutputStream()
+    @Volatile private var latestAudioLevel: Double = 0.0
+    @Volatile private var isCapturingAudio = false
+    private var audioRecord: AudioRecord? = null
+    private var audioThread: Thread? = null
+    private var pendingMicResult: MethodChannel.Result? = null
 
     override fun popSystemNavigator(): Boolean = moveTaskToBack(true)
 
@@ -70,6 +87,19 @@ class MainActivity : FlutterActivity() {
                     val title = call.argument<String>("title") ?: "分享笔记"
                     result.success(shareText(text, title))
                 }
+                "installApk" -> {
+                    val path = call.argument<String>("path") ?: ""
+                    result.success(installApk(path))
+                }
+                "startVoiceCapture" -> {
+                    startVoiceCapture(result)
+                }
+                "pollVoiceCapture" -> {
+                    result.success(pollVoiceCapture())
+                }
+                "stopVoiceCapture" -> {
+                    result.success(stopVoiceCapture())
+                }
                 else -> result.notImplemented()
             }
         }
@@ -90,8 +120,169 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        stopVoiceCapture()
         worker.shutdown()
         super.onDestroy()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_RECORD_AUDIO) {
+            val pendingRes = pendingMicResult
+            pendingMicResult = null
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                pendingRes?.success(beginAudioRecordLoop())
+            } else {
+                pendingRes?.success(false)
+            }
+        }
+    }
+
+    private fun startVoiceCapture(result: MethodChannel.Result) {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingMicResult = result
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(Manifest.permission.RECORD_AUDIO),
+                REQ_RECORD_AUDIO,
+            )
+            return
+        }
+        result.success(beginAudioRecordLoop())
+    }
+
+    private fun beginAudioRecordLoop(): Boolean {
+        stopVoiceCapture()
+        val sampleRate = 16000
+        val minBuf = AudioRecord.getMinBufferSize(
+            sampleRate,
+            AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT,
+        )
+        if (minBuf <= 0) return false
+        return try {
+            val rec = AudioRecord(
+                MediaRecorder.AudioSource.MIC,
+                sampleRate,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+                minBuf * 2,
+            )
+            if (rec.state != AudioRecord.STATE_INITIALIZED) {
+                rec.release()
+                return false
+            }
+            synchronized(audioLock) {
+                pcmBuffer.reset()
+                latestAudioLevel = 0.0
+            }
+            rec.startRecording()
+            audioRecord = rec
+            isCapturingAudio = true
+            audioThread = Thread {
+                val shorts = ShortArray(1600)
+                while (isCapturingAudio) {
+                    val n = rec.read(shorts, 0, shorts.size)
+                    if (n > 0) {
+                        var sumSq = 0.0
+                        val bytes = ByteArray(n * 2)
+                        for (i in 0 until n) {
+                            val s = shorts[i].toInt()
+                            bytes[i * 2] = (s and 0xFF).toByte()
+                            bytes[i * 2 + 1] = ((s shr 8) and 0xFF).toByte()
+                            val norm = s / 32768.0
+                            sumSq += norm * norm
+                        }
+                        val rms = (sqrt(sumSq / n) * 5.2).coerceIn(0.0, 1.0)
+                        synchronized(audioLock) {
+                            pcmBuffer.write(bytes)
+                            latestAudioLevel = rms
+                        }
+                    }
+                }
+            }.apply {
+                isDaemon = true
+                start()
+            }
+            true
+        } catch (_: SecurityException) {
+            false
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun pollVoiceCapture(): Map<String, Any> {
+        synchronized(audioLock) {
+            val data = pcmBuffer.toByteArray()
+            pcmBuffer.reset()
+            return mapOf(
+                "pcm" to data,
+                "level" to latestAudioLevel,
+            )
+        }
+    }
+
+    private fun stopVoiceCapture(): ByteArray {
+        isCapturingAudio = false
+        try {
+            audioThread?.join(250)
+        } catch (_: Exception) {}
+        audioThread = null
+        try {
+            audioRecord?.stop()
+        } catch (_: Exception) {}
+        try {
+            audioRecord?.release()
+        } catch (_: Exception) {}
+        audioRecord = null
+        synchronized(audioLock) {
+            val tail = pcmBuffer.toByteArray()
+            pcmBuffer.reset()
+            latestAudioLevel = 0.0
+            return tail
+        }
+    }
+
+    private fun installApk(path: String): Boolean {
+        val file = File(path)
+        if (!file.isFile) return false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !packageManager.canRequestPackageInstalls()
+        ) {
+            return try {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:$packageName"),
+                    ),
+                )
+                false
+            } catch (_: Exception) {
+                false
+            }
+        }
+        return try {
+            val uri = FileProvider.getUriForFile(
+                this,
+                "$packageName.fileprovider",
+                file,
+            )
+            val install = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(install)
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun isLuminaInstalled(): Boolean = try {

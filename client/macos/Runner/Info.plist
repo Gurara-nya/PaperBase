@@ -73,5 +73,7 @@
 	<string>NSApplication</string>
 	<key>NSRemovableVolumesUsageDescription</key>
 	<string>用来导入你选的论文，或打开放在那里的文库。</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>用于在论文问答、知识检索与翻译中进行流式语音输入。</string>
 </dict>
 </plist>

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -164,5 +165,83 @@ abstract final class PlatformBridge {
     } on Object {
       return false;
     }
+  }
+
+  /// Launches Android's native APK installer for [apkPath] via `FileProvider`.
+  static Future<bool> installAndroidApk(String apkPath) async {
+    if (kIsWeb || !Platform.isAndroid) {
+      return false;
+    }
+    try {
+      return await _channel.invokeMethod<bool>('installApk', {
+            'path': apkPath,
+          }) ??
+          false;
+    } on Object {
+      return false;
+    }
+  }
+
+  /// Starts 16 kHz mono 16-bit PCM microphone capture on macOS or Android.
+  static Future<bool> startVoiceCapture() async {
+    if (!_usesNativeChannel) {
+      return false;
+    }
+    try {
+      return await _channel.invokeMethod<bool>('startVoiceCapture') ?? false;
+    } on Object {
+      return false;
+    }
+  }
+
+  /// Polls buffered 16 kHz mono PCM16 bytes + normalized speech level `[0..1]`.
+  static Future<({Uint8List pcm, double level})> pollVoiceCapture() async {
+    if (!_usesNativeChannel) {
+      return (pcm: Uint8List(0), level: 0.0);
+    }
+    try {
+      final raw = await _channel.invokeMethod<Map<Object?, Object?>>(
+        'pollVoiceCapture',
+      );
+      if (raw == null) {
+        return (pcm: Uint8List(0), level: 0.0);
+      }
+      final bytes = raw['pcm'] is Uint8List
+          ? raw['pcm'] as Uint8List
+          : Uint8List(0);
+      final lvl = raw['level'] is num
+          ? (raw['level'] as num).toDouble().clamp(0.0, 1.0)
+          : _pcmLevel(bytes);
+      return (pcm: bytes, level: lvl);
+    } on Object {
+      return (pcm: Uint8List(0), level: 0.0);
+    }
+  }
+
+  /// Stops native microphone capture and returns any remaining PCM16 tail.
+  static Future<Uint8List> stopVoiceCapture() async {
+    if (!_usesNativeChannel) {
+      return Uint8List(0);
+    }
+    try {
+      final bytes = await _channel.invokeMethod<Uint8List>('stopVoiceCapture');
+      return bytes ?? Uint8List(0);
+    } on Object {
+      return Uint8List(0);
+    }
+  }
+
+  static double _pcmLevel(Uint8List pcmBytes) {
+    final count = pcmBytes.length ~/ 2;
+    if (count == 0) {
+      return 0.0;
+    }
+    final bd = ByteData.sublistView(pcmBytes);
+    var sumSq = 0.0;
+    for (var i = 0; i < count; i++) {
+      final s = bd.getInt16(i * 2, Endian.little) / 32768.0;
+      sumSq += s * s;
+    }
+    return (math.sqrt(sumSq / count) * 5.2).clamp(0.0, 1.0);
   }
 }

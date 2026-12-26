@@ -5,10 +5,12 @@ import 'package:flutter/widgets.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../app/routes.dart';
+import '../../data/app_updater.dart';
 import '../../ui/ui.dart';
 import '../../widgets/blocks.dart';
+import '../../widgets/update_banner.dart';
 
-const appVersion = '0.2.0';
+const appVersion = kCurrentAppVersion;
 
 class AboutPage extends StatelessWidget {
   const AboutPage({super.key});
@@ -61,6 +63,10 @@ class AboutPage extends StatelessWidget {
                 ),
               ],
             ),
+          ),
+          const Padding(
+            padding: EdgeInsets.only(top: 8, bottom: 4),
+            child: AppUpdateCard(),
           ),
           generateSection(
             title: '项目与联动',

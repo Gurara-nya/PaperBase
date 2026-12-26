@@ -135,6 +135,7 @@ class ChatNotifier extends Notifier<List<ChatTurn>> {
         final buffer = StringBuffer();
         await for (final delta in ref.read(openAiServiceProvider).streamChat(
           endpoint: endpoint,
+          thinkingLevel: settings.qaThinkingLevel,
           messages: messages,
         )) {
           buffer.write(delta);

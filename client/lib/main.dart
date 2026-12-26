@@ -13,6 +13,7 @@ import 'app/messages.dart';
 import 'app/platform_bridge.dart';
 import 'app/start_trouble.dart';
 import 'app/window.dart';
+import 'data/app_updater.dart';
 import 'data/demo_backend.dart';
 import 'data/importer.dart';
 import 'data/local_backend.dart';
@@ -175,6 +176,11 @@ Future<void> main(List<String> arguments) async {
     }
 
     unawaited(container.read(nasSyncProvider.notifier).initializeAndStart());
+    Future<void>.delayed(const Duration(seconds: 4), () {
+      unawaited(
+        container.read(appUpdaterProvider.notifier).checkForUpdates(silent: true),
+      );
+    });
 
     if (readsFolders) {
       await backend.startWatchingIndex();

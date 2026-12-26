@@ -2,6 +2,10 @@
     xmlns:tools="http://schemas.android.com/tools">
     <!-- Optional DOI / arXiv bibliographic registry lookup (Crossref & arXiv). -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Optional voice dictation in Q&A, knowledge search, and translation. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <!-- In-app APK self-update installation. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <!-- Optional user-chosen external sync folder (Syncthing / FolderSync / Obsidian). -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29"/>

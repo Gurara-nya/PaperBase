@@ -332,4 +332,61 @@ abstract final class PaperGlyphs {
       GlyphVertex(22.2, 15.4),
     ], role: GlyphRole.line),
   ]);
+
+  /// Microphone capsule on a U-yoke and stand, for streaming voice input.
+  static const mic = Glyph([
+    GlyphBox(9, 3, 15, 13.2, 3),
+    GlyphPath(
+      'M5.6 10.6C5.6 14.1 8.5 17 12 17C15.5 17 18.4 14.1 18.4 10.6',
+      role: GlyphRole.line,
+    ),
+    GlyphPolyline([
+      GlyphVertex(12, 17.2),
+      GlyphVertex(12, 20.8),
+    ], role: GlyphRole.line),
+    GlyphPolyline([
+      GlyphVertex(8.8, 20.8),
+      GlyphVertex(15.2, 20.8),
+    ], role: GlyphRole.detail),
+  ]);
+
+  /// Stop recording square inside a ring.
+  static const stopCircle = Glyph([
+    GlyphCircle(12, 12, 8.8),
+    GlyphBox(9.1, 9.1, 14.9, 14.9, 1.4, role: GlyphRole.detail),
+  ]);
+
+  /// Thinking / reasoning nodes inside a thought contour.
+  static const thinking = Glyph([
+    GlyphPath(
+      'M9.2 4.2C6.4 4.2 4.3 6.3 4.3 9C4.3 10.5 4.9 11.7 5.9 12.6'
+      'C5.4 13.4 5.2 14.2 5.2 15.1C5.2 17.6 7.2 19.6 9.8 19.6H14.2'
+      'C16.8 19.6 18.8 17.6 18.8 15.1C18.8 14.2 18.6 13.4 18.1 12.6'
+      'C19.1 11.7 19.7 10.5 19.7 9C19.7 6.3 17.6 4.2 14.8 4.2'
+      'C13.8 4.2 12.8 4.5 12 5.1C11.2 4.5 10.2 4.2 9.2 4.2Z',
+    ),
+    GlyphCircle(9.5, 11.2, 1.1, role: GlyphRole.detail, solid: true),
+    GlyphCircle(14.5, 11.2, 1.1, role: GlyphRole.detail, solid: true),
+    GlyphPolyline([
+      GlyphVertex(9.6, 15.2),
+      GlyphVertex(14.4, 15.2),
+    ], role: GlyphRole.detail),
+  ]);
+
+  /// Arrow descending into a tray, for in-app software updates.
+  static const download = Glyph([
+    GlyphPolyline([
+      GlyphVertex(12, 3.6),
+      GlyphVertex(12, 14.8),
+    ], role: GlyphRole.line),
+    GlyphPolyline([
+      GlyphVertex(8.2, 11.2),
+      GlyphVertex(12, 15, 0.5),
+      GlyphVertex(15.8, 11.2),
+    ], role: GlyphRole.line),
+    GlyphPath(
+      'M4.2 15.6V18.2C4.2 19.5 5.2 20.5 6.5 20.5H17.5C18.8 20.5 19.8 19.5 19.8 18.2V15.6',
+      role: GlyphRole.line,
+    ),
+  ]);
 }
