@@ -144,6 +144,9 @@ class LocalBackend with KnowledgeAnswers implements PaperBackend {
 
   bool hasPreparedText(String paperId) => _preparedTexts.contains(paperId);
 
+  /// Marks [paperId] as having a locally persisted `index/text/<id>.txt` file.
+  void markTextPrepared(String paperId) => _preparedTexts.add(paperId);
+
   /// Clears prepared flag so `redo` re-extracts text and re-checks embedded
   /// annotations and external knowledge.
   void markForRedo(Iterable<String> ids) => _preparedTexts.removeAll(ids);

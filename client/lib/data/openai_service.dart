@@ -311,28 +311,50 @@ abstract final class PaperQaPrompt {
 
   static List<Map<String, String>> buildLibraryMessages({
     required String question,
-    required List<({int index, Paper? paper, KnowledgeItem item})> hits,
+    required List<({int index, Paper? paper, Passage passage, String summary})>
+    hits,
+    List<({String question, String answer})> priorTurns = const [],
   }) {
     final sys = StringBuffer()
       ..writeln(
-        '你是 PaperBase 跨文献知识库研究助手。请综合下方从多篇论文中检索到的原文证据 `[1]`, `[2]`... 回答用户的研究问题或对比分析论断。',
+        '你是 PaperBase 跨文献知识库研究助手。请综合下方从多篇论文中检索到的原文证据 `[1]`, `[2]`... 深入、结构化地回答用户的研究问题或对比分析论断。',
       )
-      ..writeln('准则：每项论据后必须紧跟对应编号（如 `[1]`, `[2][4]`），对比不同论文的一致结论、适用边界或分歧，严禁编造数据。')
+      ..writeln('排版与引用铁律：')
+      ..writeln('1. 使用清晰的学术 Markdown 排版（合理使用小标题 `###`、要点列表 `-`、关键物理量与结论 **加粗**，必要时用 Markdown 表格对比不同文献工况与结果）。')
+      ..writeln('2. 凡引用自下方证据的事实、工况、公式或数值，必须在句末严格标注独立的方括号编号，例如 `[1]` 或 `[1][3]`（只使用下方实际提供的编号，严禁编造编号或数据）。')
+      ..writeln('3. 明确指出不同文献的燃料/工质种类、实验或数值前提、一致结论以及适用边界或分歧；若当前检索证据未覆盖某一方面，请坦诚说明。')
       ..writeln()
-      ..writeln('【跨文献证据列表】');
+      ..writeln('【跨文献原文证据列表】');
     for (final h in hits) {
-      final pTitle = h.paper?.title ?? h.item.passage.paperId;
+      final pid = h.paper?.id ?? h.passage.paperId;
+      final pTitle = h.paper?.title ?? h.passage.paperId;
+      final authors = (h.paper != null && h.paper!.authorLine.isNotEmpty)
+          ? ' · ${h.paper!.authorLine}'
+          : '';
       final year = h.paper?.year != null ? ' (${h.paper!.year})' : '';
+      final sec = h.passage.section.isEmpty ? '' : ' · ${h.passage.section}';
       sys.writeln(
-        '[${h.index}] 《$pTitle》$year 第 ${h.item.passage.page} 页\n'
-        '  结论要点：${h.item.text}\n'
-        '  原文引句："${h.item.passage.quote}"',
+        '[${h.index}] [$pid] 《$pTitle》$authors$year · 第 ${h.passage.page} 页$sec',
       );
+      if (h.summary.trim().isNotEmpty) {
+        sys.writeln('  结论要点：${h.summary.trim()}');
+      }
+      sys.writeln('  原文引句："${h.passage.quote}"');
     }
-    return [
+    final messages = <Map<String, String>>[
       {'role': 'system', 'content': sys.toString().trim()},
-      {'role': 'user', 'content': question.trim()},
     ];
+    final recent = priorTurns.length > 3
+        ? priorTurns.sublist(priorTurns.length - 3)
+        : priorTurns;
+    for (final turn in recent) {
+      if (turn.question.trim().isNotEmpty && turn.answer.trim().isNotEmpty) {
+        messages.add({'role': 'user', 'content': turn.question.trim()});
+        messages.add({'role': 'assistant', 'content': turn.answer.trim()});
+      }
+    }
+    messages.add({'role': 'user', 'content': question.trim()});
+    return messages;
   }
 }
 
@@ -351,7 +373,7 @@ class OpenAiService {
   HttpClient _buildClient(OpenAiEndpoint endpoint) => HttpClient()
     ..connectionTimeout = connectTimeout
     ..idleTimeout = const Duration(seconds: 15)
-    ..userAgent = 'PaperBase/0.6.0'
+    ..userAgent = 'PaperBase/0.7.0'
     ..findProxy = endpoint.proxyDirective;
 
   /// Newer GPT-5.x / GPT-6.x models support `reasoning_effort: 'none'` for

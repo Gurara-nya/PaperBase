@@ -2,6 +2,7 @@ export 'ai_state.dart';
 export 'backup.dart';
 export 'base.dart';
 export 'chat.dart';
+export 'knowledge_qa.dart';
 export 'library.dart';
 export 'nas_sync.dart';
 export 'nav.dart';

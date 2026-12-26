@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -7,11 +8,11 @@ import '../../app/messages.dart';
 import '../../app/theme.dart';
 import '../../data/agent_view.dart';
 import '../../data/backend.dart';
-import '../../data/openai_service.dart';
 import '../../data/settings.dart';
 import '../../model/model.dart';
 import '../../state/state.dart';
 import '../../ui/ui.dart';
+import '../../widgets/academic_markdown.dart';
 import '../../widgets/ai_quick_bar.dart';
 import '../../widgets/blocks.dart';
 import '../../widgets/empty.dart';
@@ -19,10 +20,11 @@ import '../../widgets/marks.dart';
 import '../../widgets/passages.dart';
 import '../../widgets/voice_mic_button.dart';
 import '../overview/status_card.dart' show ShareBar;
+import '../tools/ai_settings_page.dart' show showAiSetupDialog;
 import 'claim_card.dart';
 
-/// Asks the library and shows what it holds on the matter, the way an agent
-/// gets it.
+/// Cross-literature AI Q&A and verbatim evidence search workspace on the
+/// Knowledge Page (`知识 -> 问答与检索`).
 class SearchTab extends ConsumerStatefulWidget {
   const SearchTab({super.key});
 
@@ -47,7 +49,11 @@ class _SearchTabState extends ConsumerState<SearchTab> {
     final asked = ref.read(askedProvider);
     if (asked.isNotEmpty) {
       _controller.text = asked;
-      _search();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          unawaited(_submitQuestionAndSearch(autoAskAi: true));
+        }
+      });
     }
   }
 
@@ -65,7 +71,7 @@ class _SearchTabState extends ConsumerState<SearchTab> {
     _typing = Timer(const Duration(milliseconds: 380), _search);
   }
 
-  Future<void> _search() async {
+  Future<SearchResult?> _search() async {
     _typing?.cancel();
     final text = _controller.text.trim();
     final run = ++_run;
@@ -74,7 +80,7 @@ class _SearchTabState extends ConsumerState<SearchTab> {
         _result = null;
         _busy = false;
       });
-      return;
+      return null;
     }
     setState(() => _busy = true);
     final query = SearchQuery(
@@ -90,6 +96,7 @@ class _SearchTabState extends ConsumerState<SearchTab> {
       if (mounted && run == _run) {
         setState(() => _result = result);
       }
+      return result;
     } on Object catch (error) {
       if (mounted && run == _run) {
         showMessage(
@@ -97,11 +104,42 @@ class _SearchTabState extends ConsumerState<SearchTab> {
           level: BannerLevel.warning,
         );
       }
+      return null;
     } finally {
       if (mounted && run == _run) {
         setState(() => _busy = false);
       }
     }
+  }
+
+  /// Runs evidence retrieval and—when [autoAskAi] is true and an API key is
+  /// configured (or [promptKeyIfMissing] is true)—streams a multi-turn
+  /// cross-literature AI Q&A answer grounded in the retrieved papers.
+  Future<void> _submitQuestionAndSearch({
+    required bool autoAskAi,
+    bool promptKeyIfMissing = false,
+  }) async {
+    final text = _controller.text.trim();
+    if (text.isEmpty) {
+      return;
+    }
+    final searchRes = await _search();
+    if (!mounted || !autoAskAi) {
+      return;
+    }
+    final hasKey = ref.read(aiApiKeyProvider).trim().isNotEmpty;
+    if (!hasKey) {
+      if (promptKeyIfMissing) {
+        await showAiSetupDialog(context, ref);
+      }
+      return;
+    }
+    await ref.read(knowledgeQaProvider.notifier).ask(
+      text,
+      collections: _collections.toList(),
+      kinds: _kinds,
+      precomputedSearch: searchRes,
+    );
   }
 
   /// What the papers of the chosen collections say, or all of them.
@@ -114,7 +152,7 @@ class _SearchTabState extends ConsumerState<SearchTab> {
 
   void _ask(String text) {
     _controller.text = text;
-    unawaited(_search());
+    unawaited(_submitQuestionAndSearch(autoAskAi: true));
   }
 
   @override
@@ -130,7 +168,11 @@ class _SearchTabState extends ConsumerState<SearchTab> {
     final collections = ref.watch(
       libraryProvider.select((state) => state.collections),
     );
+    final qaTurns = ref.watch(knowledgeQaProvider);
+    final qaBusy = qaTurns.isNotEmpty && !qaTurns.last.done;
     final result = _result;
+    final scheme = context.colorScheme;
+
     return PageScroll(
       padding: EdgeInsets.fromLTRB(
         20,
@@ -153,24 +195,42 @@ class _SearchTabState extends ConsumerState<SearchTab> {
                       controller: _controller,
                       focusNode: _focus,
                       height: 48,
-                      fill: SurfaceLevel.card.colorOf(context.colorScheme),
-                      hintText: '问一个问题，或输入一个论断来找支持和反对它的原文',
+                      fill: SurfaceLevel.card.colorOf(scheme),
+                      hintText: '向全库提问（回车自动跨文献 AI 解答并标注引用），或检索论断原文…',
                       onChanged: _handleTyping,
-                      onSubmitted: () => unawaited(_search()),
+                      onSubmitted: () => unawaited(
+                        _submitQuestionAndSearch(autoAskAi: true),
+                      ),
                     ),
                   ),
                   DecoratedBox(
                     decoration: ShapeDecoration(
-                      color: SurfaceLevel.card.colorOf(context.colorScheme),
+                      color: SurfaceLevel.card.colorOf(scheme),
                       shape: AppShape.all(16),
                     ),
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 2,
+                      ),
                       child: VoiceMicButton(
                         controller: _controller,
                         onTextInserted: () => _handleTyping(_controller.text),
                       ),
                     ),
+                  ),
+                  FilledButton(
+                    onPressed: qaBusy
+                        ? () => ref
+                              .read(knowledgeQaProvider.notifier)
+                              .stopStreaming()
+                        : () => unawaited(
+                            _submitQuestionAndSearch(
+                              autoAskAi: true,
+                              promptKeyIfMissing: true,
+                            ),
+                          ),
+                    child: Text(qaBusy ? '停止' : 'AI 问答'),
                   ),
                 ],
               ),
@@ -238,13 +298,38 @@ class _SearchTabState extends ConsumerState<SearchTab> {
                         ),
                     ],
                   ),
+                  const AiQuickBar(
+                    key: ValueKey('ai-quick'),
+                    target: AiQuickTarget.qa,
+                  ),
+                  if (qaTurns.isNotEmpty)
+                    Chip(
+                      key: const ValueKey('clear-qa'),
+                      label: '清空对话 (${qaTurns.length})',
+                      onPressed: () => ref
+                          .read(knowledgeQaProvider.notifier)
+                          .clearSession(),
+                    ),
                 ],
               ),
               const SizedBox(height: 18),
+
+              // Multi-turn Cross-Literature AI Q&A Workspace
+              if (qaTurns.isNotEmpty) ...[
+                _KnowledgeQaWorkspace(
+                  turns: qaTurns,
+                  collections: _collections.toList(),
+                  kinds: _kinds,
+                ),
+                const SizedBox(height: 22),
+              ],
+
               SpringSwap(
                 lift: 12,
                 child: result == null
-                    ? _Ideas(key: const ValueKey('ideas'), onAsk: _ask)
+                    ? (qaTurns.isNotEmpty
+                          ? const SizedBox.shrink(key: ValueKey('qa-only'))
+                          : _Ideas(key: const ValueKey('ideas'), onAsk: _ask))
                     : _Results(
                         key: const ValueKey('results'),
                         result: result,
@@ -262,6 +347,341 @@ class _SearchTabState extends ConsumerState<SearchTab> {
 
   static Set<T> _toggled<T>(Set<T> set, T value) =>
       set.contains(value) ? ({...set}..remove(value)) : {...set, value};
+}
+
+class _KnowledgeQaWorkspace extends ConsumerStatefulWidget {
+  const _KnowledgeQaWorkspace({
+    required this.turns,
+    required this.collections,
+    required this.kinds,
+  });
+
+  final List<KnowledgeQaTurn> turns;
+  final List<String> collections;
+  final Set<KnowledgeKind> kinds;
+
+  @override
+  ConsumerState<_KnowledgeQaWorkspace> createState() =>
+      _KnowledgeQaWorkspaceState();
+}
+
+class _KnowledgeQaWorkspaceState extends ConsumerState<_KnowledgeQaWorkspace> {
+  final _followCtrl = TextEditingController();
+  final _followFocus = FocusNode(debugLabel: 'knowledge-followup');
+
+  @override
+  void dispose() {
+    _followCtrl.dispose();
+    _followFocus.dispose();
+    super.dispose();
+  }
+
+  void _sendFollowUp() {
+    final text = _followCtrl.text.trim();
+    final notifier = ref.read(knowledgeQaProvider.notifier);
+    if (text.isEmpty || notifier.isBusy) {
+      return;
+    }
+    _followCtrl.clear();
+    unawaited(
+      notifier.ask(
+        text,
+        collections: widget.collections,
+        kinds: widget.kinds,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    final knownPapers = ref.watch(libraryProvider.select((s) => s.papers));
+    final busy = widget.turns.isNotEmpty && !widget.turns.last.done;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 14,
+      children: [
+        for (final turn in widget.turns)
+          _KnowledgeQaTurnCard(
+            key: ValueKey(turn.id),
+            turn: turn,
+            knownPapers: knownPapers,
+            onRegenerate: () => unawaited(
+              ref.read(knowledgeQaProvider.notifier).regenerateTurn(
+                turn.id,
+                collections: widget.collections,
+                kinds: widget.kinds,
+              ),
+            ),
+            onDelete: () =>
+                ref.read(knowledgeQaProvider.notifier).removeTurn(turn.id),
+          ),
+
+        // Inline multi-turn follow-up bar
+        FieldPlate(
+          focusNode: _followFocus,
+          child: DecoratedBox(
+            decoration: ShapeDecoration(
+              color: SurfaceLevel.card.colorOf(scheme),
+              shape: AppShape.all(18),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 5, 6, 5),
+              child: Row(
+                spacing: 8,
+                children: [
+                  GlyphIcon(
+                    PaperGlyphs.chat,
+                    size: 17,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                  Expanded(
+                    child: CallbackShortcuts(
+                      bindings: {
+                        const SingleActivator(LogicalKeyboardKey.enter):
+                            _sendFollowUp,
+                      },
+                      child: TextField(
+                        controller: _followCtrl,
+                        focusNode: _followFocus,
+                        minLines: 1,
+                        maxLines: 3,
+                        style: AppTextStyle.subheadline.of(context),
+                        decoration: const InputDecoration.collapsed(
+                          hintText: '结合上文继续跨文献追问（例如：这些试验的室压和氧化剂通量范围有何差异？）…',
+                        ),
+                      ),
+                    ),
+                  ),
+                  VoiceMicButton(controller: _followCtrl),
+                  FilledButton(
+                    onPressed: busy ? null : _sendFollowUp,
+                    child: const Text('追问'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _KnowledgeQaTurnCard extends StatefulWidget {
+  const _KnowledgeQaTurnCard({
+    super.key,
+    required this.turn,
+    required this.knownPapers,
+    required this.onRegenerate,
+    required this.onDelete,
+  });
+
+  final KnowledgeQaTurn turn;
+  final Map<String, Paper> knownPapers;
+  final VoidCallback onRegenerate;
+  final VoidCallback onDelete;
+
+  @override
+  State<_KnowledgeQaTurnCard> createState() => _KnowledgeQaTurnCardState();
+}
+
+class _KnowledgeQaTurnCardState extends State<_KnowledgeQaTurnCard> {
+  bool _showUncited = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    final turn = widget.turn;
+    final waiting = !turn.done && turn.answer.isEmpty;
+    final citedSet = extractCitedIndices(
+      turn.answer,
+      maxIndex: turn.citations.length,
+    );
+
+    final citedSources = [
+      for (final c in turn.citations)
+        if (citedSet.contains(c.index)) c,
+    ];
+    final uncitedSources = [
+      for (final c in turn.citations)
+        if (!citedSet.contains(c.index)) c,
+    ];
+    // While still streaming before citations settle (or if the model didn't emit brackets yet),
+    // show the top 4 retrieved sources immediately so the user always sees grounding papers.
+    final primarySources = citedSources.isNotEmpty
+        ? citedSources
+        : turn.citations.take(4).toList();
+    final extraSources = citedSources.isNotEmpty
+        ? uncitedSources
+        : turn.citations.skip(4).toList();
+
+    return Block(
+      radius: 20,
+      padding: const EdgeInsets.fromLTRB(18, 14, 16, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 12,
+        children: [
+          // Question & actions header
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 10,
+            children: [
+              DecoratedBox(
+                decoration: ShapeDecoration(
+                  color: scheme.primary.withValues(alpha: 0.12),
+                  shape: AppShape.all(10),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(6),
+                  child: GlyphIcon(
+                    AppGlyphs.sparkle,
+                    size: 16,
+                    color: scheme.primary,
+                  ),
+                ),
+              ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 3,
+                  children: [
+                    Text(
+                      turn.question,
+                      style: AppTextStyle.headline.of(
+                        context,
+                        emphasized: true,
+                      ),
+                    ),
+                    Text(
+                      [
+                        if (turn.modelLabel.isNotEmpty) turn.modelLabel,
+                        '检索 ${turn.citations.length} 段跨文献证据',
+                        relativeTime(turn.createdAt),
+                      ].join(' · '),
+                      style: AppTextStyle.caption2
+                          .of(context)
+                          .toTabular
+                          .copyWith(color: scheme.onSurfaceVariant),
+                    ),
+                  ],
+                ),
+              ),
+              if (!turn.done)
+                const Padding(
+                  padding: EdgeInsets.only(top: 4),
+                  child: SizedBox.square(
+                    dimension: 16,
+                    child: ActivityIndicator(),
+                  ),
+                ),
+              if (turn.answer.isNotEmpty)
+                TextAction(
+                  '复制',
+                  onPressed: () => unawaited(
+                    copyText(
+                      '### ${turn.question}\n\n${turn.answer}',
+                      message: '已复制 Markdown 问答内容',
+                    ),
+                  ),
+                ),
+              if (turn.done) ...[
+                TextAction('重新生成', onPressed: widget.onRegenerate),
+                TextAction('删除', onPressed: widget.onDelete),
+              ],
+            ],
+          ),
+
+          // Answer body (Rich Markdown + Inline Clickable `[1 · ID]` Badges)
+          if (waiting)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Row(
+                spacing: 10,
+                children: [
+                  const SizedBox.square(
+                    dimension: 16,
+                    child: ActivityIndicator(),
+                  ),
+                  Text(
+                    '正在跨文献比对原文证据并生成结构化解答…',
+                    style: AppTextStyle.footnote
+                        .of(context)
+                        .copyWith(color: scheme.onSurfaceVariant),
+                  ),
+                ],
+              ),
+            )
+          else if (turn.error.isNotEmpty && turn.answer.isEmpty)
+            Text(
+              turn.error,
+              style: AppTextStyle.footnote
+                  .of(context)
+                  .copyWith(color: scheme.error),
+            )
+          else
+            AcademicMarkdown(
+              data: turn.answer,
+              citations: turn.citationMap,
+              knownPapers: widget.knownPapers,
+              namesPaperInBadge: true,
+            ),
+
+          // Interactive Cited Papers & Passages Section
+          if (primarySources.isNotEmpty) ...[
+            Container(
+              height: 1,
+              color: scheme.outlineVariant.withValues(alpha: 0.35),
+            ),
+            Row(
+              spacing: 8,
+              children: [
+                Expanded(
+                  child: Text(
+                    citedSources.isNotEmpty
+                        ? '本回答引用的文献与原文证据（${citedSources.length} 条，点击直达原文页或文献详情）'
+                        : '关联文献证据（${primarySources.length} 条）',
+                    style: AppTextStyle.caption1
+                        .of(context, emphasized: true)
+                        .copyWith(color: scheme.onSurfaceVariant),
+                  ),
+                ),
+                if (extraSources.isNotEmpty)
+                  TextAction(
+                    _showUncited
+                        ? '收起其余 ${extraSources.length} 条'
+                        : '展开其余 ${extraSources.length} 条',
+                    onPressed: () =>
+                        setState(() => _showUncited = !_showUncited),
+                  ),
+              ],
+            ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 8,
+              children: [
+                for (final c in primarySources)
+                  AcademicCitationCard(
+                    key: ValueKey('cit-${c.index}'),
+                    citation: c,
+                    highlighted: citedSet.contains(c.index),
+                  ),
+                if (_showUncited)
+                  for (final c in extraSources)
+                    AcademicCitationCard(
+                      key: ValueKey('extra-${c.index}'),
+                      citation: c,
+                      highlighted: false,
+                    ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
 }
 
 /// A chip that opens the choices behind it.
@@ -340,7 +760,6 @@ class _Ideas extends ConsumerWidget {
       for (final call in calls)
         if (call.query.isNotEmpty && call.tool.startsWith('search')) call.query,
     }.take(5).toList();
-    // One from each of the first subjects, so that they show what is there.
     final topics = <String>{};
     final (first, other) = (<Claim>[], <Claim>[]);
     for (final claim in base.claims) {
@@ -362,11 +781,11 @@ class _Ideas extends ConsumerWidget {
               children: [
                 Stretch(
                   key: const ValueKey('claims'),
-                  title: '可以从这些论断问起',
+                  title: '可以从这些跨文献科学论断问起（点击直接进行 AI 深度问答与取证）',
                   child: MotionColumn(
                     gap: 8,
                     children: [
-                      for (final claim in [...first, ...other].take(4))
+                      for (final claim in [...first, ...other].take(6))
                         _Idea(
                           key: ValueKey(claim.id),
                           glyph: PaperGlyphs.balance,
@@ -446,9 +865,6 @@ class _Results extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colorScheme = context.colorScheme;
     final papers = ref.watch(libraryProvider.select((state) => state.papers));
-    final hasAiKey = ref.watch(
-      aiApiKeyProvider.select((k) => k.trim().isNotEmpty),
-    );
     final hits = result.hits;
     final demo = hits.any(
       (hit) => papers[hit.item.passage.paperId]?.demo ?? false,
@@ -456,7 +872,7 @@ class _Results extends ConsumerWidget {
     final sources = {for (final hit in hits) hit.item.passage.paperId}.length;
     final summary = hits.isEmpty
         ? '库内没有证据'
-        : '${hits.length} 段原文，来自 $sources 篇论文 · ${result.elapsed.inMilliseconds} 毫秒';
+        : '检索到 ${hits.length} 段原文，来自 $sources 篇论文 · ${result.elapsed.inMilliseconds} 毫秒';
     return AnimatedOpacity(
       duration: context.motionDuration(midDuration),
       opacity: busy ? 0.55 : 1,
@@ -514,13 +930,6 @@ class _Results extends ConsumerWidget {
                             text: '论文库里没有找到相关原文。\nAgent 会得到同样的答复，不会拿别的内容来凑。\n可以换个说法，或者先导入相关论文。',
                           ),
                         ),
-                      if (hasAiKey && hits.isNotEmpty)
-                        _LibraryAiSynthesisCard(
-                          key: ValueKey('ai-syn-${result.query.text}'),
-                          question: result.query.text,
-                          hits: hits,
-                          papers: papers,
-                        ),
                       if (result.claims.isNotEmpty)
                         const _Title('相关论断', key: ValueKey('claims')),
                       for (final claim in result.claims)
@@ -529,7 +938,7 @@ class _Results extends ConsumerWidget {
                           claim: claim,
                         ),
                       if (hits.isNotEmpty)
-                        const _Title('原文证据', key: ValueKey('hits')),
+                        const _Title('全部检索到的原文证据', key: ValueKey('hits')),
                       for (final hit in hits)
                         PassageTile(
                           key: ValueKey(hit.item.id),
@@ -601,172 +1010,6 @@ class _AgentText extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           SelectableText(text, style: monospaceOf(context)),
-        ],
-      ),
-    );
-  }
-}
-
-class _LibraryAiSynthesisCard extends ConsumerStatefulWidget {
-  const _LibraryAiSynthesisCard({
-    super.key,
-    required this.question,
-    required this.hits,
-    required this.papers,
-  });
-
-  final String question;
-  final List<SearchHit> hits;
-  final Map<String, Paper> papers;
-
-  @override
-  ConsumerState<_LibraryAiSynthesisCard> createState() =>
-      _LibraryAiSynthesisCardState();
-}
-
-class _LibraryAiSynthesisCardState
-    extends ConsumerState<_LibraryAiSynthesisCard> {
-  StreamSubscription<String>? _sub;
-  bool _streaming = false;
-  String _answer = '';
-  String _error = '';
-
-  @override
-  void dispose() {
-    unawaited(_sub?.cancel());
-    super.dispose();
-  }
-
-  void _synthesize() {
-    unawaited(_sub?.cancel());
-    final apiKey = ref.read(aiApiKeyProvider).trim();
-    if (apiKey.isEmpty) {
-      return;
-    }
-    final settings = ref.read(settingsProvider);
-    final endpoint = OpenAiEndpoint.forQa(settings, apiKey);
-    final topHits = [
-      for (final (idx, h) in widget.hits.take(8).indexed)
-        (
-          index: idx + 1,
-          paper: widget.papers[h.item.passage.paperId],
-          item: h.item,
-        ),
-    ];
-    final messages = PaperQaPrompt.buildLibraryMessages(
-      question: widget.question,
-      hits: topHits,
-    );
-    final buf = StringBuffer();
-    setState(() {
-      _streaming = true;
-      _answer = '';
-      _error = '';
-    });
-    _sub = ref
-        .read(openAiServiceProvider)
-        .streamChat(
-          endpoint: endpoint,
-          thinkingLevel: settings.qaThinkingLevel,
-          messages: messages,
-        )
-        .listen(
-          (delta) {
-            buf.write(delta);
-            if (mounted) {
-              setState(() => _answer = buf.toString());
-            }
-          },
-          onError: (Object err) {
-            if (mounted) {
-              setState(() {
-                _streaming = false;
-                _error = '$err';
-              });
-            }
-          },
-          onDone: () {
-            if (mounted) {
-              setState(() {
-                _streaming = false;
-                _answer = buf.toString().trim();
-              });
-            }
-          },
-          cancelOnError: true,
-        );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = context.colorScheme;
-    final model = ref.watch(
-      settingsProvider.select((s) => s.effectiveAiQaModel),
-    );
-    return Block(
-      radius: 18,
-      padding: const EdgeInsets.fromLTRB(16, 12, 14, 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 8,
-        children: [
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Pill(label: 'AI 跨文献综合 · $model', glyph: AppGlyphs.sparkle),
-              const AiQuickBar(target: AiQuickTarget.qa),
-              if (_streaming)
-                const SizedBox.square(
-                  dimension: 15,
-                  child: ActivityIndicator(),
-                ),
-              if (_answer.isEmpty && !_streaming)
-                FilledButton(
-                  onPressed: _synthesize,
-                  child: const Text('生成 AI 综合解答'),
-                )
-              else ...[
-                if (_answer.isNotEmpty)
-                  TextAction(
-                    '复制',
-                    onPressed: () =>
-                        unawaited(copyText(_answer, message: '综合解答已复制')),
-                  ),
-                TextAction(
-                  _streaming ? '停止' : '重新生成',
-                  onPressed: () {
-                    if (_streaming) {
-                      unawaited(_sub?.cancel());
-                      setState(() => _streaming = false);
-                    } else {
-                      _synthesize();
-                    }
-                  },
-                ),
-              ],
-            ],
-          ),
-          if (_error.isNotEmpty)
-            Text(
-              _error,
-              style: AppTextStyle.footnote
-                  .of(context)
-                  .copyWith(color: colorScheme.error),
-            )
-          else if (_answer.isNotEmpty)
-            SelectableText(
-              _answer,
-              style: AppTextStyle.subheadline.of(context).copyWith(height: 1.5),
-            )
-          else if (!_streaming)
-            Text(
-              '基于下方检索到的 ${widget.hits.take(8).length} 条跨论文原文证据进行归纳与对比，并标注 [1]…[n] 引用来源。',
-              style: AppTextStyle.caption1
-                  .of(context)
-                  .copyWith(color: colorScheme.onSurfaceVariant),
-            ),
         ],
       ),
     );

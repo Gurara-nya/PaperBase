@@ -107,23 +107,30 @@ class PdfCacheManager {
 
   void _scheduleSaveMeta() {
     _saveTimer?.cancel();
-    _saveTimer = Timer(const Duration(milliseconds: 500), () async {
-      try {
-        await _metaFile.parent.create(recursive: true);
-        final tmp = File('${_metaFile.path}.tmp');
-        await tmp.writeAsString(
-          jsonEncode({
-            'entries': {
-              for (final e in _meta.entries) e.key: e.value.toJson(),
-            },
-          }),
-          flush: true,
-        );
-        await tmp.rename(_metaFile.path);
-      } on Object {
-        // Ignore teardown write race.
-      }
+    _saveTimer = Timer(const Duration(milliseconds: 500), () {
+      unawaited(flushMetaNow());
     });
+  }
+
+  /// Immediately flushes `index/cache_meta.json` atomically to disk so offline
+  /// sessions and immediate restarts recognize freshly pulled PDFs.
+  Future<void> flushMetaNow() async {
+    _saveTimer?.cancel();
+    try {
+      await _metaFile.parent.create(recursive: true);
+      final tmp = File('${_metaFile.path}.tmp');
+      await tmp.writeAsString(
+        jsonEncode({
+          'entries': {
+            for (final e in _meta.entries) e.key: e.value.toJson(),
+          },
+        }),
+        flush: true,
+      );
+      await tmp.rename(_metaFile.path);
+    } on Object {
+      // Ignore teardown write race.
+    }
   }
 
   /// Synchronous check: returns `true` when [paper]'s PDF is already present on
@@ -220,6 +227,10 @@ class PdfCacheManager {
       return false;
     }
     if (isLocallyCurrent(paper)) {
+      return true;
+    }
+    final localPath = pdfPathOf(paper, store);
+    if (localPath != null && File(localPath).existsSync()) {
       return true;
     }
     final settings = readSettings();
@@ -477,11 +488,18 @@ class PdfCacheManager {
     return (files: removedFiles, bytes: freedBytes);
   }
 
-  /// Synchronous summary of cached PDF count and byte usage on this device.
-  ({int cachedCount, int totalWithFile, int cachedBytes}) summarize(
+  /// Synchronous summary of cached PDF count, local text index count, and byte
+  /// usage on this device.
+  ({
+    int cachedCount,
+    int textIndexedCount,
+    int totalWithFile,
+    int cachedBytes,
+  }) summarize(
     Iterable<Paper> papers,
   ) {
     var cached = 0;
+    var texts = 0;
     var totalWithFile = 0;
     var bytes = 0;
     for (final paper in papers) {
@@ -497,9 +515,16 @@ class PdfCacheManager {
           bytes += f.lengthSync();
         }
       }
+      final txtFile = File(
+        p.join(store.root.path, 'index', 'text', '${paper.id}.txt'),
+      );
+      if (txtFile.existsSync()) {
+        texts++;
+      }
     }
     return (
       cachedCount: cached,
+      textIndexedCount: texts,
       totalWithFile: totalWithFile,
       cachedBytes: bytes,
     );
@@ -573,10 +598,32 @@ class _PdfRangeSession {
     final lastBlock = (position + want - 1) ~/ blockSize;
 
     // Fetch any missing blocks in parallel (typically 1-2 blocks of 256 KiB).
-    final blockFutures = <Future<Uint8List>>[
-      for (var b = firstBlock; b <= lastBlock; b++) _getBlock(b),
-    ];
-    final blocks = await Future.wait(blockFutures);
+    final List<Uint8List> blocks;
+    try {
+      final blockFutures = <Future<Uint8List>>[
+        for (var b = firstBlock; b <= lastBlock; b++) _getBlock(b),
+      ];
+      blocks = await Future.wait(blockFutures);
+    } on Object {
+      // Offline resilience: if network is disconnected while a local PDF copy
+      // exists on disk, fall back seamlessly to local file I/O.
+      final f = File(localTargetPath);
+      if (await f.exists()) {
+        final raf = await f.open();
+        try {
+          final len = await raf.length();
+          if (position >= len) {
+            return 0;
+          }
+          final avail = math.min(want, len - position);
+          await raf.setPosition(position);
+          return await raf.readInto(buffer, 0, avail);
+        } finally {
+          await raf.close();
+        }
+      }
+      rethrow;
+    }
 
     var written = 0;
     for (var i = 0; i < blocks.length; i++) {

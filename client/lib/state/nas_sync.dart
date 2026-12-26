@@ -286,6 +286,13 @@ class NasSyncStatus {
     this.progressNote = '',
     this.remoteStats = const {},
     this.paperRefreshGen = const {},
+    this.offlinePulling = false,
+    this.offlinePullProgress = 0,
+    this.offlinePullDone = 0,
+    this.offlinePullTotal = 0,
+    this.offlinePullBytes = 0,
+    this.offlinePullBytesPerSec = 0,
+    this.offlinePullCurrent = '',
   });
 
   final bool syncing;
@@ -297,6 +304,13 @@ class NasSyncStatus {
   final String progressNote;
   final Map<String, int> remoteStats;
   final Map<String, int> paperRefreshGen;
+  final bool offlinePulling;
+  final double offlinePullProgress;
+  final int offlinePullDone;
+  final int offlinePullTotal;
+  final int offlinePullBytes;
+  final double offlinePullBytesPerSec;
+  final String offlinePullCurrent;
 
   int generationOf(String paperId) => paperRefreshGen[paperId] ?? 0;
 
@@ -310,6 +324,13 @@ class NasSyncStatus {
     String? progressNote,
     Map<String, int>? remoteStats,
     Map<String, int>? paperRefreshGen,
+    bool? offlinePulling,
+    double? offlinePullProgress,
+    int? offlinePullDone,
+    int? offlinePullTotal,
+    int? offlinePullBytes,
+    double? offlinePullBytesPerSec,
+    String? offlinePullCurrent,
   }) => NasSyncStatus(
     syncing: syncing ?? this.syncing,
     bootstrapping: bootstrapping ?? this.bootstrapping,
@@ -320,6 +341,14 @@ class NasSyncStatus {
     progressNote: progressNote ?? this.progressNote,
     remoteStats: remoteStats ?? this.remoteStats,
     paperRefreshGen: paperRefreshGen ?? this.paperRefreshGen,
+    offlinePulling: offlinePulling ?? this.offlinePulling,
+    offlinePullProgress: offlinePullProgress ?? this.offlinePullProgress,
+    offlinePullDone: offlinePullDone ?? this.offlinePullDone,
+    offlinePullTotal: offlinePullTotal ?? this.offlinePullTotal,
+    offlinePullBytes: offlinePullBytes ?? this.offlinePullBytes,
+    offlinePullBytesPerSec:
+        offlinePullBytesPerSec ?? this.offlinePullBytesPerSec,
+    offlinePullCurrent: offlinePullCurrent ?? this.offlinePullCurrent,
   );
 }
 
@@ -327,6 +356,7 @@ class NasSyncNotifier extends Notifier<NasSyncStatus> {
   bool _applyingRemote = false;
   bool _started = false;
   bool _disposed = false;
+  int _offlinePullToken = 0;
   Timer? _pushDebounce;
   Timer? _pollTimer;
   StreamSubscription<int>? _sseSub;
@@ -348,6 +378,7 @@ class NasSyncNotifier extends Notifier<NasSyncStatus> {
     _disposed = false;
     ref.onDispose(() {
       _disposed = true;
+      _offlinePullToken++;
       _pushDebounce?.cancel();
       _pollTimer?.cancel();
       unawaited(_sseSub?.cancel());
@@ -1157,6 +1188,293 @@ class NasSyncNotifier extends Notifier<NasSyncStatus> {
       }
     } on Object {
       // Offline history refresh is non-fatal; cached entries remain visible.
+    }
+  }
+
+  /// Cancels an active [pullAllForOffline] batch while preserving all files and
+  /// database records already written to local persistent storage.
+  void cancelOfflinePull() {
+    if (!state.offlinePulling) {
+      return;
+    }
+    _offlinePullToken++;
+    state = state.copyWith(
+      syncing: false,
+      bootstrapping: false,
+      offlinePulling: false,
+      offlinePullBytesPerSec: 0,
+      offlinePullCurrent: '',
+      progressNote: '已停止全量拉取（已下载到本地的原文与知识库可直接离线使用）',
+    );
+  }
+
+  /// One-click full offline pull (`一键全量拉取最新到本地`):
+  /// When [ignoreExistingCache] is `true` (the default), bypasses existing
+  /// local caches (`?force=1`), re-streams the entire authoritative metadata,
+  /// deep notes, highlights, Q&A records, history, and 2,993-item knowledge
+  /// graph from NAS, and pulls every paper's latest PDF (`papers/<id>.pdf`) plus
+  /// per-page extracted full text (`index/text/<id>.txt`) directly to local
+  /// disk so the entire app works 100% offline (`断网`).
+  Future<bool> pullAllForOffline({bool ignoreExistingCache = true}) async {
+    final settings = ref.read(settingsProvider);
+    if (!settings.nasEnabled || !settings.hasNasEndpoint) {
+      return false;
+    }
+    if (state.offlinePulling) {
+      return false;
+    }
+    // Wait briefly if a background startup delta sync is just finishing.
+    var waited = 0;
+    while (state.syncing && waited < 50 && !_disposed) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      waited++;
+    }
+    if (_disposed || state.syncing || state.offlinePulling) {
+      return false;
+    }
+
+    final pullToken = ++_offlinePullToken;
+    final client = ref.read(nasHttpClientProvider);
+    final cacheMgr = ref.read(pdfCacheManagerProvider);
+    final store = ref.read(storeProvider);
+    final backend = ref.read(backendProvider);
+
+    state = state.copyWith(
+      syncing: true,
+      bootstrapping: true,
+      offlinePulling: true,
+      offlinePullProgress: 0.02,
+      offlinePullDone: 0,
+      offlinePullTotal: 0,
+      offlinePullBytes: 0,
+      offlinePullBytesPerSec: 0,
+      offlinePullCurrent: '正在拉取最新题录、深度笔记、知识图谱与问答记录…',
+      lastError: '',
+      progressNote: ignoreExistingCache
+          ? '正在忽略旧缓存，从 NAS 全量拉取最新数据…'
+          : '正在同步数据库并补齐未缓存文献…',
+    );
+
+    try {
+      final overview = await client.fetchOverview(forceProbe: true);
+      final statsMap = <String, int>{};
+      if (overview['stats'] is Map) {
+        for (final e in (overview['stats'] as Map).entries) {
+          if (e.value is num) {
+            statsMap[e.key.toString()] = (e.value as num).toInt();
+          }
+        }
+      }
+      state = state.copyWith(
+        route: client.activeRoute,
+        remoteStats: statsMap,
+      );
+
+      if (_hasOutboundDirty) {
+        state = state.copyWith(offlinePullCurrent: '正在先推送本机未同步修改…');
+        await _flushOutbound(client);
+      }
+
+      await _runProgressiveBootstrap(client);
+      final fullHist = await client.fetchPaperHistory('', limit: 500);
+      ref.read(paperHistoryProvider.notifier).mergeRemote(fullHist);
+
+      if (_disposed || pullToken != _offlinePullToken) {
+        return false;
+      }
+
+      final library = ref.read(libraryProvider);
+      final targets = [
+        for (final pItem in library.papers.values)
+          if (!pItem.demo &&
+              pItem.hasFile &&
+              !pItem.file.startsWith('asset:'))
+            pItem,
+      ]..sort((a, b) => a.id.compareTo(b.id));
+
+      if (targets.isEmpty) {
+        await cacheMgr.flushMetaNow();
+        state = state.copyWith(
+          syncing: false,
+          bootstrapping: false,
+          offlinePulling: false,
+          offlinePullProgress: 1.0,
+          offlinePullDone: 0,
+          offlinePullTotal: 0,
+          offlinePullCurrent: '',
+          offlinePullBytesPerSec: 0,
+          lastSyncedAt: DateTime.now(),
+          progressNote: '已完成全量数据库离线拉取',
+        );
+        _persistSyncState();
+        return true;
+      }
+
+      state = state.copyWith(
+        bootstrapping: false,
+        offlinePullProgress: 0.08,
+        offlinePullDone: 0,
+        offlinePullTotal: targets.length,
+        offlinePullCurrent: '准备拉取 ${targets.length} 篇 PDF 原文与全文索引…',
+      );
+
+      final sw = Stopwatch()..start();
+      var lastSampleMs = 0;
+      var lastSampleBytes = 0;
+      var smoothedBps = 0.0;
+      var nextIdx = 0;
+      var doneCount = 0;
+      var completedBytes = 0;
+      final inflightBytes = <String, int>{};
+
+      void publishProgress({String? currentLabel}) {
+        if (_disposed || pullToken != _offlinePullToken) {
+          return;
+        }
+        final totalBytesNow =
+            completedBytes +
+            inflightBytes.values.fold<int>(0, (a, b) => a + b);
+        final elapsedMs = sw.elapsedMilliseconds;
+        final dtMs = elapsedMs - lastSampleMs;
+        if (dtMs >= 220) {
+          final dBytes = totalBytesNow - lastSampleBytes;
+          if (dBytes >= 0) {
+            final inst = dBytes * 1000.0 / dtMs;
+            smoothedBps = smoothedBps <= 0
+                ? inst
+                : (smoothedBps * 0.65 + inst * 0.35);
+          }
+          lastSampleMs = elapsedMs;
+          lastSampleBytes = totalBytesNow;
+        }
+        final frac = 0.08 + 0.92 * (doneCount / targets.length);
+        state = state.copyWith(
+          offlinePullProgress: frac.clamp(0.02, 1.0),
+          offlinePullDone: doneCount,
+          offlinePullTotal: targets.length,
+          offlinePullBytes: totalBytesNow,
+          offlinePullBytesPerSec: smoothedBps,
+          offlinePullCurrent: currentLabel ?? state.offlinePullCurrent,
+          progressNote:
+              '正在拉取本地离线包：$doneCount / ${targets.length} 篇',
+        );
+      }
+
+      const concurrency = 3;
+      Future<void> runWorker() async {
+        while (!_disposed && pullToken == _offlinePullToken) {
+          if (nextIdx >= targets.length) {
+            return;
+          }
+          final paper = targets[nextIdx++];
+          publishProgress(
+            currentLabel: '[${paper.id}] ${_clip(paper.title, 34)}',
+          );
+
+          final hadCachedBefore =
+              !ignoreExistingCache && cacheMgr.isLocallyCurrent(paper);
+          await cacheMgr.ensureLocalFile(
+            paper,
+            forceRefresh: ignoreExistingCache,
+            onProgress: (received, _) {
+              inflightBytes[paper.id] = received;
+              publishProgress();
+            },
+          );
+          final streamedBytes = inflightBytes.remove(paper.id) ?? 0;
+          if (!hadCachedBefore) {
+            completedBytes += streamedBytes > 0
+                ? streamedBytes
+                : (cacheMgr.metaOf(paper.id)?.bytes ?? 0);
+          }
+
+          if (_disposed || pullToken != _offlinePullToken) {
+            return;
+          }
+
+          // Pull per-page extracted full text (`index/text/<id>.txt`) for
+          // 100% offline full-text search & single-paper/cross-paper RAG.
+          final txtFile = textCacheFile(store, paper.id);
+          if (ignoreExistingCache || !await txtFile.exists()) {
+            final fullText = await client.fetchPaperFullText(paper.id);
+            if (fullText != null && fullText.trim().isNotEmpty) {
+              await txtFile.parent.create(recursive: true);
+              final tmpTxt = File(
+                '${txtFile.path}.pull-${DateTime.now().microsecondsSinceEpoch}.tmp',
+              );
+              await tmpTxt.writeAsString(fullText, flush: true);
+              await tmpTxt.rename(txtFile.path);
+              completedBytes += utf8.encode(fullText).length;
+              if (backend is LocalBackend) {
+                backend.markTextPrepared(paper.id);
+              }
+            } else if (!await txtFile.exists() && backend is LocalBackend) {
+              await backend.loadPages(paper);
+            }
+          } else if (backend is LocalBackend) {
+            backend.markTextPrepared(paper.id);
+          }
+
+          doneCount++;
+          publishProgress();
+        }
+      }
+
+      await Future.wait([
+        for (var w = 0; w < concurrency; w++) runWorker(),
+      ]);
+
+      if (_disposed || pullToken != _offlinePullToken) {
+        return false;
+      }
+
+      await cacheMgr.flushMetaNow();
+      if (backend is LocalBackend) {
+        backend.scheduleManifestRefresh();
+      }
+
+      final nextGen = {...state.paperRefreshGen};
+      if (ignoreExistingCache) {
+        for (final pItem in targets) {
+          nextGen[pItem.id] = (nextGen[pItem.id] ?? 0) + 1;
+        }
+      }
+
+      state = state.copyWith(
+        syncing: false,
+        bootstrapping: false,
+        offlinePulling: false,
+        offlinePullProgress: 1.0,
+        offlinePullDone: doneCount,
+        offlinePullTotal: targets.length,
+        offlinePullBytes: completedBytes,
+        offlinePullBytesPerSec: 0,
+        offlinePullCurrent: '',
+        paperRefreshGen: nextGen,
+        route: client.activeRoute,
+        lastSyncedAt: DateTime.now(),
+        lastError: '',
+        progressNote:
+            '已完成全量离线拉取（$doneCount / ${targets.length} 篇原文与全文索引），断网亦可完整使用',
+      );
+      _persistSyncState();
+      ref.read(pdfCacheRevisionProvider.notifier).bump();
+      return true;
+    } on Object catch (error) {
+      if (!_disposed && pullToken == _offlinePullToken) {
+        await cacheMgr.flushMetaNow();
+        state = state.copyWith(
+          syncing: false,
+          bootstrapping: false,
+          offlinePulling: false,
+          offlinePullBytesPerSec: 0,
+          offlinePullCurrent: '',
+          route: client.activeRoute,
+          lastError: '全量离线拉取中断：$error',
+          progressNote: '',
+        );
+      }
+      return false;
     }
   }
 

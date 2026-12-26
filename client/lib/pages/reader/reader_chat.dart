@@ -9,6 +9,7 @@ import '../../app/messages.dart';
 import '../../model/model.dart';
 import '../../state/state.dart';
 import '../../ui/ui.dart';
+import '../../widgets/academic_markdown.dart';
 import '../../widgets/ai_quick_bar.dart';
 import '../../widgets/blocks.dart';
 import '../../widgets/marks.dart';
@@ -240,8 +241,22 @@ class _Turn extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colorScheme = context.colorScheme;
+    final paper = ref.watch(paperProvider(paperId));
+    final knownPapers = ref.watch(libraryProvider.select((s) => s.papers));
     final waiting = !turn.done && turn.answer.isEmpty;
     final canManage = turn.done && turn.id.isNotEmpty && turn.error.isEmpty;
+    final citations = <int, AcademicCitation>{
+      for (final (idx, p) in turn.passages.indexed)
+        idx + 1: AcademicCitation(
+          index: idx + 1,
+          passage: p,
+          paper: paper,
+        ),
+    };
+    final citedSet = extractCitedIndices(
+      turn.answer,
+      maxIndex: turn.passages.length,
+    );
     return ContextMenuRegion(
       menuBuilder: (_) => canManage
           ? [
@@ -327,23 +342,28 @@ class _Turn extends ConsumerWidget {
                         Padding(
                           key: const ValueKey('text'),
                           padding: const EdgeInsets.symmetric(horizontal: 4),
-                          child: SelectableText(
-                            turn.error.isEmpty ? turn.answer : turn.error,
-                            style: AppTextStyle.subheadline
-                                .of(context)
-                                .copyWith(
-                                  color: turn.error.isEmpty
-                                      ? null
-                                      : colorScheme.onSurfaceVariant,
+                          child: turn.error.isNotEmpty
+                              ? SelectableText(
+                                  turn.error,
+                                  style: AppTextStyle.subheadline
+                                      .of(context)
+                                      .copyWith(color: colorScheme.error),
+                                )
+                              : AcademicMarkdown(
+                                  data: turn.answer,
+                                  citations: citations,
+                                  knownPapers: knownPapers,
+                                  namesPaperInBadge: false,
                                 ),
-                          ),
                         ),
                         if (turn.done)
                           for (final (index, passage) in turn.passages.indexed)
                             PassageTile(
                               key: ValueKey(index),
                               passage: passage,
-                              note: '依据 ${index + 1}',
+                              note: citedSet.contains(index + 1)
+                                  ? '✓ 已引用 [${index + 1}]'
+                                  : '参考依据 [${index + 1}]',
                               namesPaper: false,
                               level: SurfaceLevel.card,
                             ),
@@ -352,16 +372,34 @@ class _Turn extends ConsumerWidget {
                           Padding(
                             key: const ValueKey('meta'),
                             padding: const EdgeInsets.symmetric(horizontal: 4),
-                            child: Text(
-                              [
-                                if (turn.actor.isNotEmpty) turn.actor,
-                                if (turn.createdAt != null)
-                                  relativeTime(turn.createdAt!),
-                              ].join(' · '),
-                              style: AppTextStyle.caption1
-                                  .of(context)
-                                  .toTabular
-                                  .copyWith(color: colorScheme.onSurfaceVariant),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    [
+                                      if (turn.actor.isNotEmpty) turn.actor,
+                                      if (turn.createdAt != null)
+                                        relativeTime(turn.createdAt!),
+                                    ].join(' · '),
+                                    style: AppTextStyle.caption1
+                                        .of(context)
+                                        .toTabular
+                                        .copyWith(
+                                          color: colorScheme.onSurfaceVariant,
+                                        ),
+                                  ),
+                                ),
+                                if (turn.error.isEmpty && turn.answer.isNotEmpty)
+                                  TextAction(
+                                    '复制回答',
+                                    onPressed: () => unawaited(
+                                      copyText(
+                                        turn.answer,
+                                        message: '已复制 Markdown 回答',
+                                      ),
+                                    ),
+                                  ),
+                              ],
                             ),
                           ),
                       ],

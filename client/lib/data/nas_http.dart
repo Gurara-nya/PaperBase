@@ -597,6 +597,25 @@ class NasHttpClient {
     }
   }
 
+  /// Fetches the complete per-page extracted text (`=== 第 N 页 ===`) of
+  /// [paperId] for persistent offline indexing (`index/text/<id>.txt`).
+  Future<String?> fetchPaperFullText(String paperId) async {
+    try {
+      final encodedId = Uri.encodeComponent(paperId);
+      final res = await getJson(
+        '/api/v1/papers/$encodedId/text',
+        timeout: const Duration(seconds: 30),
+      );
+      final txt = res.str('text');
+      return txt.isEmpty ? null : txt;
+    } on NasApiException catch (e) {
+      if (e.statusCode == 404) {
+        return null;
+      }
+      rethrow;
+    }
+  }
+
   /// Queries NAS SQLite FTS5 (`knowledge_fts` + `paper_pages_fts`) on demand.
   Future<List<Passage>> searchFtsPassages(
     String query, {

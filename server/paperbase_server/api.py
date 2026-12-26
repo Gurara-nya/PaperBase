@@ -403,6 +403,14 @@ class PaperBaseRequestHandler(BaseHTTPRequestHandler):
                 )
                 return
 
+            if sub == "text":
+                full_text = db.get_paper_full_text(paper_id)
+                if full_text is None:
+                    self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "未找到该文献全文文本索引"})
+                else:
+                    self._send_json(HTTPStatus.OK, full_text)
+                return
+
             pm = re.match(r"^pages/(\d+)$", sub)
             if pm:
                 page_num = int(pm.group(1))

@@ -11,6 +11,7 @@ import '../../state/state.dart';
 import '../../ui/ui.dart';
 import '../../widgets/blocks.dart';
 import '../../widgets/marks.dart';
+import '../../widgets/update_banner.dart' show AnimatedUpdateProgressBar;
 import 'tools_page.dart' show Choices;
 
 class NasSyncPage extends ConsumerWidget {
@@ -144,8 +145,15 @@ class NasSyncPage extends ConsumerWidget {
         .summarize(library.papers.values);
     final colorScheme = context.colorScheme;
 
+    final isFullyOfflineReady =
+        cacheStats.totalWithFile > 0 &&
+        cacheStats.cachedCount >= cacheStats.totalWithFile &&
+        cacheStats.textIndexedCount >= cacheStats.totalWithFile;
+
     final statusLabel = !settings.nasEnabled
         ? '仅本地模式'
+        : sync.offlinePulling
+        ? '全量离线拉取中…'
         : sync.syncing
         ? (sync.bootstrapping ? '流式引导中…' : '正在同步…')
         : sync.lastError.isNotEmpty
@@ -183,7 +191,7 @@ class NasSyncPage extends ConsumerWidget {
                   ],
                 ),
                 Text(
-                  '本机已缓存 ${cacheStats.cachedCount} / ${cacheStats.totalWithFile} 篇 PDF（${fileSize(cacheStats.cachedBytes)}） · 上限：${formatCacheLimitLabel(settings.cacheMaxBytes)}',
+                  '本机已缓存 ${cacheStats.cachedCount} / ${cacheStats.totalWithFile} 篇 PDF（${fileSize(cacheStats.cachedBytes)}） · 全文索引 ${cacheStats.textIndexedCount} / ${cacheStats.totalWithFile} 份 · 上限：${formatCacheLimitLabel(settings.cacheMaxBytes)}',
                   style: AppTextStyle.subheadline.of(context, emphasized: true),
                 ),
                 if (sync.progressNote.isNotEmpty)
@@ -263,6 +271,191 @@ class NasSyncPage extends ConsumerWidget {
           ),
         ),
         children: [
+          Padding(
+            padding: const EdgeInsets.only(bottom: 18),
+            child: Block(
+              radius: 22,
+              padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 12,
+                children: [
+                  Row(
+                    spacing: 10,
+                    children: [
+                      DecoratedBox(
+                        decoration: ShapeDecoration(
+                          color: isFullyOfflineReady
+                              ? colorScheme.primary.withValues(alpha: 0.14)
+                              : SurfaceLevel.inset.colorOf(colorScheme),
+                          shape: AppShape.all(12),
+                        ),
+                        child: SizedBox.square(
+                          dimension: 36,
+                          child: Center(
+                            child: sync.offlinePulling
+                                ? const SizedBox.square(
+                                    dimension: 18,
+                                    child: ActivityIndicator(),
+                                  )
+                                : GlyphIcon(
+                                    PaperGlyphs.download,
+                                    size: 18,
+                                    color: isFullyOfflineReady
+                                        ? colorScheme.primary
+                                        : colorScheme.onSurfaceVariant,
+                                  ),
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          spacing: 2,
+                          children: [
+                            Text(
+                              '一键全量拉取到本地（断网完整可用）',
+                              style: AppTextStyle.subheadline.of(
+                                context,
+                                emphasized: true,
+                              ),
+                            ),
+                            Text(
+                              isFullyOfflineReady
+                                  ? '✓ 已具备 100% 断网可用能力：全部 ${cacheStats.totalWithFile} 篇 PDF 原文、全文文本索引与知识图谱均已落地本机'
+                                  : '不借助旧缓存，直接把 NAS 上最新题录、深度笔记、2,993 条知识点、全部 PDF 原文与全文检索索引完整拉取到本地磁盘',
+                              style: AppTextStyle.caption1.of(context).copyWith(
+                                color: isFullyOfflineReady
+                                    ? colorScheme.primary
+                                    : colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  SpringReveal(
+                    visible: sync.offlinePulling,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: 6,
+                      children: [
+                        AnimatedUpdateProgressBar(
+                          progress: sync.offlinePullProgress,
+                          indeterminate: sync.offlinePullTotal <= 0,
+                        ),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                sync.offlinePullCurrent.isNotEmpty
+                                    ? sync.offlinePullCurrent
+                                    : '正在拉取离线数据…',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTextStyle.caption1
+                                    .of(context)
+                                    .copyWith(
+                                      color: colorScheme.onSurfaceVariant,
+                                    ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            if (sync.offlinePullBytes > 0)
+                              Text(
+                                '${fileSize(sync.offlinePullBytes)}'
+                                '${sync.offlinePullBytesPerSec > 0 ? " · ${fileSize(sync.offlinePullBytesPerSec.round())}/s" : ""} · ',
+                                style: AppTextStyle.caption1
+                                    .of(context)
+                                    .toTabular
+                                    .copyWith(
+                                      color: colorScheme.onSurfaceVariant,
+                                    ),
+                              ),
+                            Text(
+                              sync.offlinePullTotal > 0
+                                  ? '${sync.offlinePullDone}/${sync.offlinePullTotal} (${(sync.offlinePullProgress * 100).clamp(0, 100).toStringAsFixed(0)}%)'
+                                  : '${(sync.offlinePullProgress * 100).clamp(0, 100).toStringAsFixed(0)}%',
+                              style: AppTextStyle.caption1
+                                  .of(context, emphasized: true)
+                                  .toTabular
+                                  .copyWith(color: colorScheme.primary),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: [
+                      if (sync.offlinePulling)
+                        TonalButton(
+                          glyph: AppGlyphs.close,
+                          label: '停止拉取',
+                          onPressed: () => ref
+                              .read(nasSyncProvider.notifier)
+                              .cancelOfflinePull(),
+                        )
+                      else ...[
+                        FilledButton.icon(
+                          onPressed:
+                              settings.nasEnabled &&
+                                  settings.hasNasEndpoint &&
+                                  !sync.syncing
+                              ? () => unawaited(
+                                  ref
+                                      .read(nasSyncProvider.notifier)
+                                      .pullAllForOffline(
+                                        ignoreExistingCache: true,
+                                      )
+                                      .then((ok) {
+                                        if (ok) {
+                                          showMessage(
+                                            '已将 NAS 最新全部文献原文、全文索引与知识库完整拉取到本地，断网亦可无损使用',
+                                            level: BannerLevel.success,
+                                          );
+                                        }
+                                      }),
+                                )
+                              : null,
+                          icon: const GlyphIcon(PaperGlyphs.download, size: 18),
+                          label: const Text('一键全量拉取最新（不借助旧缓存）'),
+                        ),
+                        if (!isFullyOfflineReady)
+                          TonalButton(
+                            glyph: AppGlyphs.sync,
+                            label: '仅补齐未缓存文献',
+                            onPressed:
+                                settings.nasEnabled &&
+                                    settings.hasNasEndpoint &&
+                                    !sync.syncing
+                                ? () => unawaited(
+                                    ref
+                                        .read(nasSyncProvider.notifier)
+                                        .pullAllForOffline(
+                                          ignoreExistingCache: false,
+                                        )
+                                        .then((ok) {
+                                          if (ok) {
+                                            showMessage(
+                                              '已补齐全部缺失的本地离线文献与全文索引',
+                                              level: BannerLevel.success,
+                                            );
+                                          }
+                                        }),
+                                  )
+                                : null,
+                          ),
+                      ],
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
           generateSection(
             title: 'NAS 与日本 VPS 转发连接',
             footer: '同一局域网下自动优先走千兆内网直连；外出使用移动网络或异地 Wi-Fi 时自动无缝切换到日本 VPS 加密流式转发。',

@@ -11,7 +11,7 @@ import '../app/platform_bridge.dart';
 import 'system_proxy.dart';
 
 /// Current semantic version of the PaperBase client.
-const kCurrentAppVersion = '0.6.0';
+const kCurrentAppVersion = '0.7.0';
 const _kLatestReleaseApi =
     'https://api.github.com/repos/Gurara-nya/PaperBase/releases/latest';
 

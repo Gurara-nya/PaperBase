@@ -1203,6 +1203,27 @@ class PaperBaseDB:
             "text": row["text"],
         }
 
+    def get_paper_full_text(self, paper_id: str) -> dict[str, Any] | None:
+        rows = self._conn().execute(
+            "SELECT page_num, text FROM paper_pages WHERE paper_id=? ORDER BY page_num ASC",
+            (paper_id,),
+        ).fetchall()
+        if not rows:
+            return None
+        formatted = (
+            "\n\n".join(
+                f"=== 第 {int(r['page_num'])} 页 ===\n{str(r['text'] or '').rstrip()}"
+                for r in rows
+            )
+            + "\n"
+        )
+        return {
+            "paper_id": paper_id,
+            "pages": len(rows),
+            "char_count": len(formatted),
+            "text": formatted,
+        }
+
     def get_paper_history(self, paper_id: str, limit: int = 100) -> list[dict[str, Any]]:
         conn = self._conn()
         if paper_id:

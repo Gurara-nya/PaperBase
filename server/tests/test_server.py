@@ -212,6 +212,15 @@ class PaperBaseServerTests(unittest.TestCase):
         self.assertEqual(resp_pg.status, 200)
         self.assertIn("38.4%", json.loads(pg_raw)["text"])
 
+        # Full extracted per-page text bundle for one-click offline pull
+        resp_txt, txt_raw = self._req("GET", "/api/v1/papers/p-cfd-01/text")
+        self.assertEqual(resp_txt.status, 200)
+        txt_payload = json.loads(txt_raw)
+        self.assertEqual(txt_payload["pages"], 2)
+        self.assertIn("=== 第 1 页 ===", txt_payload["text"])
+        self.assertIn("=== 第 2 页 ===", txt_payload["text"])
+        self.assertIn("38.4%", txt_payload["text"])
+
         # Ask & persist a Q&A record on NAS
         resp_qa, qa_raw = self._req(
             "POST",

@@ -8,6 +8,7 @@ import '../../app/theme.dart';
 import '../../model/model.dart';
 import '../../state/state.dart';
 import '../../ui/ui.dart';
+import '../../widgets/academic_markdown.dart';
 import '../../widgets/blocks.dart';
 import '../../widgets/empty.dart';
 import '../../widgets/open.dart';
@@ -50,16 +51,25 @@ String notesMarkdown(
   '',
 ].join('\n');
 
-class PaperNotes extends ConsumerWidget {
+class PaperNotes extends ConsumerStatefulWidget {
   const PaperNotes({super.key, required this.paper});
 
   final Paper paper;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<PaperNotes> createState() => _PaperNotesState();
+}
+
+class _PaperNotesState extends ConsumerState<PaperNotes> {
+  bool _previewNoteMarkdown = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final paper = widget.paper;
     final highlights = ref.watch(highlightsProvider(paper.id));
     final qaRecords = ref.watch(paperQaProvider(paper.id));
     final history = ref.watch(historyForPaperProvider(paper.id));
+    final knownPapers = ref.watch(libraryProvider.select((s) => s.papers));
     final nasReady = ref.watch(
       settingsProvider.select((s) => s.nasEnabled && s.hasNasEndpoint),
     );
@@ -98,17 +108,39 @@ class PaperNotes extends ConsumerWidget {
                 paper.note.isNotEmpty ||
                 highlights.isNotEmpty ||
                 qaRecords.isNotEmpty,
-            child: TextAction(
-              '复制 Markdown',
-              onPressed: () => unawaited(
-                copyText(
-                  notesMarkdown(paper, highlights, qaRecords),
-                  message: '笔记、批注与问答已复制为 Markdown',
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 12,
+              children: [
+                if (paper.note.trim().isNotEmpty)
+                  TextAction(
+                    _previewNoteMarkdown ? '编辑笔记' : '排版预览',
+                    onPressed: () => setState(
+                      () => _previewNoteMarkdown = !_previewNoteMarkdown,
+                    ),
+                  ),
+                TextAction(
+                  '复制 Markdown',
+                  onPressed: () => unawaited(
+                    copyText(
+                      notesMarkdown(paper, highlights, qaRecords),
+                      message: '笔记、批注与问答已复制为 Markdown',
+                    ),
+                  ),
                 ),
-              ),
+              ],
             ),
           ),
-          child: NoteField(key: ValueKey(paper.id), paper: paper),
+          child: _previewNoteMarkdown && paper.note.trim().isNotEmpty
+              ? Block(
+                  radius: 18,
+                  padding: const EdgeInsets.all(16),
+                  child: AcademicMarkdown(
+                    data: paper.note,
+                    knownPapers: knownPapers,
+                  ),
+                )
+              : NoteField(key: ValueKey(paper.id), paper: paper),
         ),
         Stretch(
           key: const ValueKey('highlights'),
@@ -388,6 +420,20 @@ class _QaRecordTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colorScheme = context.colorScheme;
+    final paper = ref.watch(paperProvider(record.paperId));
+    final knownPapers = ref.watch(libraryProvider.select((s) => s.papers));
+    final citations = <int, AcademicCitation>{
+      for (final (idx, p) in record.passages.indexed)
+        idx + 1: AcademicCitation(
+          index: idx + 1,
+          passage: p,
+          paper: paper,
+        ),
+    };
+    final citedSet = extractCitedIndices(
+      record.answer,
+      maxIndex: record.passages.length,
+    );
     List<PopupMenuItem> menu() => [
       PopupMenuItem(
         label: '复制问答',
@@ -438,14 +484,21 @@ class _QaRecordTile extends ConsumerWidget {
                 ),
               ],
             ),
-            SelectableText(
-              record.answer,
-              style: AppTextStyle.footnote.of(context).copyWith(height: 1.45),
+            AcademicMarkdown(
+              data: record.answer,
+              citations: citations,
+              knownPapers: knownPapers,
+              namesPaperInBadge: false,
+              baseStyle: AppTextStyle.footnote
+                  .of(context)
+                  .copyWith(height: 1.5),
             ),
             for (final (idx, passage) in record.passages.indexed)
               PassageTile(
                 passage: passage,
-                note: '依据 ${idx + 1}',
+                note: citedSet.contains(idx + 1)
+                    ? '✓ 已引用 [${idx + 1}]'
+                    : '参考依据 [${idx + 1}]',
                 namesPaper: false,
                 level: SurfaceLevel.page,
               ),
