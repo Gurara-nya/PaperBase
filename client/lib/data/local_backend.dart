@@ -566,16 +566,18 @@ class LocalBackend with KnowledgeAnswers implements PaperBackend {
 
   void scheduleManifestRefresh() {
     _manifestDebounce?.cancel();
-    _manifestDebounce = Timer(const Duration(milliseconds: 400), () {
-      unawaited(
-        AgentWorkspace.writeManifestAndGuide(
+    _manifestDebounce = Timer(const Duration(milliseconds: 400), () async {
+      try {
+        await AgentWorkspace.writeManifestAndGuide(
           store: store,
           library: readLibrary(),
           settings: readSettings(),
           ownKnowledge: _own,
           pdfReader: pdfReader,
-        ).catchError((_) {}),
-      );
+        );
+      } on Object {
+        // Container or directory already disposed during shutdown/test teardown.
+      }
     });
   }
 

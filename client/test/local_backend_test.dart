@@ -512,6 +512,7 @@ void main() {
             'Results\nEntrainment accounts for 42% of the total regression rate.',
           ],
         );
+        addTearDown(backend.stopWatchingIndex);
 
         final server = PaperMcpServer(
           store: store,
