@@ -7,7 +7,10 @@ import 'package:path/path.dart' as p;
 
 import '../../app/files.dart';
 import '../../app/messages.dart';
+import '../../app/platform_bridge.dart';
 import '../../data/importer.dart';
+import '../../data/local_backend.dart';
+import '../../data/lumina_bridge.dart';
 import '../../data/store.dart';
 import '../../state/state.dart';
 import '../../ui/ui.dart';
@@ -85,6 +88,13 @@ class _StoragePageState extends ConsumerState<StoragePage> {
   }
 
   Future<void> _move() async {
+    if (!readsFolders) {
+      final granted = await PlatformBridge.ensureAndroidStorageAccess();
+      if (!granted) {
+        showMessage('请先在系统设置中授予文件访问权限，再重新选择同步目录');
+        return;
+      }
+    }
     final folder = await pickFolder('选择文库的新位置');
     if (folder == null) {
       return;
@@ -155,6 +165,37 @@ class _StoragePageState extends ConsumerState<StoragePage> {
       if (mounted) {
         setState(() => _moving = null);
       }
+    }
+  }
+
+  Future<void> _reloadSyncedFiles() async {
+    final backend = ref.read(backendProvider);
+    final store = ref.read(storeProvider);
+    final notifier = ref.read(libraryProvider.notifier);
+    var changes = 0;
+    if (backend is LocalBackend) {
+      changes += await backend.reloadExternalChanges();
+    }
+    for (final paper in ref.read(libraryProvider).works) {
+      if (paper.demo || !paper.hasFile || paper.file.startsWith('asset:')) {
+        continue;
+      }
+      final highlights = await LuminaBridge.readEmbeddedHighlights(
+        paper,
+        store,
+      );
+      changes += notifier.syncEmbeddedHighlights(
+        paper.id,
+        highlights,
+        replaceExistingEmbedded: true,
+      );
+    }
+    showMessage(
+      changes > 0 ? '已同步 $changes 处外部知识与 PDF 批注更新' : '文库与批注已是最新',
+      level: changes > 0 ? BannerLevel.success : BannerLevel.info,
+    );
+    if (mounted) {
+      await _measure();
     }
   }
 
@@ -241,10 +282,10 @@ class _StoragePageState extends ConsumerState<StoragePage> {
                 ],
               ),
             ),
-            if (!readsFolders)
+            if (!readsFolders) ...[
               generateSection(
                 title: '换设备',
-                footer: '文库存在应用自己的空间里，别的应用看不到，卸载时会一起删掉。',
+                footer: '可将整个文库打包成单个备份文件迁移，也可以在下方指定外部同步目录。',
                 items: [
                   ListItem.open(
                     leading: const GlyphIcon(AppGlyphs.backupRestore),
@@ -252,8 +293,39 @@ class _StoragePageState extends ConsumerState<StoragePage> {
                     widget: const BackupPage(),
                   ),
                 ],
-              )
-            else
+              ),
+              generateSection(
+                title: '跨设备同步目录',
+                footer:
+                    '可指向 Syncthing、FolderSync 或 Obsidian 同步到本地存储的目录，方便在手机上直接查阅电脑端外部 Agent 抽好的知识图谱，并与 Lumina PDF 互通批注。',
+                items: [
+                  ListItem(
+                    leading: const GlyphIcon(PaperGlyphs.folder),
+                    title: const Text('当前文库路径'),
+                    subtitle: ChangingText(store.root.path, maxLines: null),
+                    trailing: const GlyphIcon(AppGlyphs.copy, size: 18),
+                    onTap: () => unawaited(
+                      copyText(store.root.path, message: '已复制当前文库路径'),
+                    ),
+                  ),
+                  ListItem(
+                    leading: const GlyphIcon(AppGlyphs.swap),
+                    title: const Text('选择同步目录'),
+                    subtitle: RollingText(switch (moving) {
+                      (final done, final total) => '正在复制 $done / $total',
+                      null => '切换到共享同步目录或将当前文库迁入该目录',
+                    }),
+                    onTap: moving != null ? null : () => unawaited(_move()),
+                  ),
+                  ListItem(
+                    leading: const GlyphIcon(AppGlyphs.sync),
+                    title: const Text('刷新外部同步数据'),
+                    subtitle: const Text('重新扫描同步目录中的知识库、投递箱与 PDF 内嵌批注'),
+                    onTap: () => unawaited(_reloadSyncedFiles()),
+                  ),
+                ],
+              ),
+            ] else
               generateSection(
                 title: '文库文件夹',
                 footer: switch (store.missing) {

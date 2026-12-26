@@ -440,30 +440,82 @@ class LocalBackend with KnowledgeAnswers implements PaperBackend {
       ...map.list('reviews', (entry) => entry),
       if (map.containsKey('findings')) map,
     ];
-    final tasks = <ReviewTask>[
-      for (final raw in reviewPayloads)
-        ?AgentWorkspace.parseReviewSubmission(raw, library),
-    ];
-    if (tasks.isNotEmpty) {
-      onExternalSync?.call(reviews: tasks);
-      count += tasks.length;
+    if (reviewPayloads.isNotEmpty) {
+      final referencedIds = <String>{};
+      for (final raw in reviewPayloads) {
+        final msId = raw.str('manuscript_id', raw.str('manuscriptId')).trim();
+        if (msId.isNotEmpty) {
+          referencedIds.add(msId);
+        } else {
+          for (final pItem in library.papers.values) {
+            if (pItem.kind == PaperKind.manuscript) {
+              referencedIds.add(pItem.id);
+              break;
+            }
+          }
+        }
+        for (final f in raw.list('findings', (entry) => entry)) {
+          for (final ev in f.list('evidence', (entry) => entry)) {
+            final pid = ev.str('paperId', ev.str('paper_id')).trim();
+            if (pid.isNotEmpty) {
+              referencedIds.add(pid);
+            }
+          }
+        }
+      }
+      final pagesByPaper = <String, List<String>>{};
+      for (final pid in referencedIds) {
+        final targetPaper = library.papers[pid];
+        if (targetPaper != null && targetPaper.hasFile) {
+          final pages = await loadPages(targetPaper);
+          if (pages != null && pages.isNotEmpty) {
+            pagesByPaper[pid] = pages;
+          }
+        }
+      }
+      final tasks = <ReviewTask>[
+        for (final raw in reviewPayloads)
+          ?AgentWorkspace.parseReviewSubmission(
+            raw,
+            library,
+            pagesByPaper: pagesByPaper,
+          ),
+      ];
+      if (tasks.isNotEmpty) {
+        onExternalSync?.call(reviews: tasks);
+        count += tasks.length;
+      }
     }
 
-    // Proposed notes batch.
+    // Proposed notes batch (with verbatim quote verification).
     final notePayloads = map.list('notes', (entry) => entry);
-    final notes = <PendingNote>[
-      for (final raw in notePayloads)
-        if (raw.str('paper_id', raw.str('paperId')).isNotEmpty &&
-            raw.str('text').trim().isNotEmpty)
-          PendingNote(
-            id: newId('pn'),
-            paperId: raw.str('paper_id', raw.str('paperId')).trim(),
-            agent: raw.str('agent', '外部 Agent'),
-            text: raw.str('text').trim(),
-            passages: raw.list('passages', NotePassage.fromJson),
-            createdAt: DateTime.now(),
-          ),
-    ];
+    final notes = <PendingNote>[];
+    for (final raw in notePayloads) {
+      final pid = raw.str('paper_id', raw.str('paperId')).trim();
+      final text = raw.str('text').trim();
+      if (pid.isEmpty || text.isEmpty) {
+        continue;
+      }
+      final targetPaper = library.papers[pid];
+      final targetPages =
+          targetPaper != null && targetPaper.hasFile
+              ? await loadPages(targetPaper)
+              : null;
+      final verifiedPassages = AgentWorkspace.verifyNotePassages(
+        raw.list('passages', NotePassage.fromJson),
+        targetPages,
+      );
+      notes.add(
+        PendingNote(
+          id: newId('pn'),
+          paperId: pid,
+          agent: raw.str('agent', '外部 Agent'),
+          text: text,
+          passages: verifiedPassages,
+          createdAt: DateTime.now(),
+        ),
+      );
+    }
     if (notes.isNotEmpty) {
       onExternalSync?.call(notes: notes);
       count += notes.length;
@@ -521,6 +573,7 @@ class LocalBackend with KnowledgeAnswers implements PaperBackend {
           library: readLibrary(),
           settings: readSettings(),
           ownKnowledge: _own,
+          pdfReader: pdfReader,
         ).catchError((_) {}),
       );
     });

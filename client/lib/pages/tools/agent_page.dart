@@ -9,6 +9,7 @@ import '../../data/agent_config.dart';
 import '../../data/agent_workspace.dart';
 import '../../data/backend.dart';
 import '../../data/importer.dart';
+import '../../data/local_backend.dart';
 import '../../model/model.dart';
 import '../../state/state.dart';
 import '../../ui/ui.dart';
@@ -19,24 +20,55 @@ import '../../widgets/paper_actions.dart';
 import 'tools_page.dart';
 
 /// Who may ask the library, for what, and how to reach it.
-class AgentPage extends ConsumerWidget {
+class AgentPage extends ConsumerStatefulWidget {
   const AgentPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<AgentPage> createState() => _AgentPageState();
+}
+
+class _AgentPageState extends ConsumerState<AgentPage> {
+  var _batchSize = 10;
+  var _scopeCollection = '';
+
+  @override
+  Widget build(BuildContext context) {
     final settings = ref.watch(settingsProvider);
     final store = ref.watch(storeProvider);
-    final keys = ref.watch(libraryProvider.select((state) => state.keys));
-    final papers = ref.watch(libraryProvider.select((state) => state.papers));
+    final library = ref.watch(libraryProvider);
+    final keys = library.keys;
+    final papers = library.papers;
     final pending = ref.watch(pendingNotesProvider);
     final service = ref.watch(agentServiceProvider);
-    final waitsService = ref
-        .watch(backendProvider)
-        .missing
-        .contains(BackendPart.service);
+    final backend = ref.watch(backendProvider);
+    ref.watch(knowledgeRevisionProvider);
+    final waitsService = backend.missing.contains(BackendPart.service);
     final notifier = ref.read(settingsProvider.notifier);
     final url = agentUrlOf(settings.agentPort);
     final scheme = context.colorScheme;
+    final ownCollections = [
+      for (final col in library.collections)
+        if (!col.demo) col,
+    ];
+    final validScope =
+        ownCollections.any((col) => col.id == _scopeCollection)
+            ? _scopeCollection
+            : '';
+    final scopeName = ownCollections
+        .where((col) => col.id == validScope)
+        .map((col) => col.name)
+        .firstOrNull;
+    final ownKnowledge =
+        backend is LocalBackend ? backend.ownKnowledge : const KnowledgeBase();
+    final batchPending = AgentWorkspace.pendingPapersOf(
+      library: library,
+      ownKnowledge: ownKnowledge,
+      collectionId: validScope,
+    );
+    final totalBatches = batchPending.isEmpty
+        ? 0
+        : ((batchPending.length + _batchSize - 1) ~/ _batchSize);
+    final firstSlice = batchPending.take(_batchSize).toList();
     final (statusLabel, statusDetail, statusFill, statusInk) = switch (null) {
       _ when !settings.agentAccess => ('已关闭', '服务已停止回答外部请求', null, null),
       _ when service.error.isNotEmpty => (
@@ -121,6 +153,82 @@ class AgentPage extends ConsumerWidget {
                           .create(recursive: true)
                           .then((dir) => openFolder(dir.path)),
                     ),
+                  ),
+                  if (ownCollections.isNotEmpty)
+                    ListItem<String>.options(
+                      leading: const GlyphIcon(PaperGlyphs.folder),
+                      title: const Text('分批抽取范围'),
+                      options: ['', for (final col in ownCollections) col.id],
+                      value: validScope,
+                      textBuilder: (id) => id.isEmpty
+                          ? '全部待整理'
+                          : (ownCollections
+                                    .where((col) => col.id == id)
+                                    .map((col) => col.name)
+                                    .firstOrNull ??
+                                '全部待整理'),
+                      onChanged: (value) =>
+                          setState(() => _scopeCollection = value),
+                    ),
+                  ListItem<int>.options(
+                    leading: const GlyphIcon(AppGlyphs.sliders),
+                    title: const Text('每批派发篇数'),
+                    options: const [5, 10, 20],
+                    value: _batchSize,
+                    textBuilder: (count) => '$count 篇 / 批',
+                    onChanged: (value) => setState(() => _batchSize = value),
+                  ),
+                  ListItem(
+                    leading: const GlyphIcon(PaperGlyphs.robot),
+                    title: const Text('复制下一批抽取任务单'),
+                    subtitle: ChangingText(
+                      batchPending.isEmpty
+                          ? '当前范围内没有待抽取知识的论文'
+                          : '待整理 ${batchPending.length} 篇（共 $totalBatches 批），复制第 1 批（${firstSlice.length} 篇）',
+                      maxLines: 2,
+                    ),
+                    trailing: const GlyphIcon(AppGlyphs.copy, size: 20),
+                    onTap: batchPending.isEmpty
+                        ? null
+                        : () => unawaited(
+                            copyText(
+                              AgentWorkspace.batchBrief(
+                                store: store,
+                                slice: firstSlice,
+                                batchNumber: 1,
+                                totalBatches: totalBatches,
+                                collectionName: scopeName,
+                              ),
+                              message:
+                                  '已复制第 1 / $totalBatches 批任务单（${firstSlice.length} 篇）',
+                            ),
+                          ),
+                  ),
+                  ListItem(
+                    leading: const GlyphIcon(AppGlyphs.export),
+                    title: const Text('导出全部分批任务单（index/batches）'),
+                    subtitle: ChangingText(
+                      batchPending.isEmpty
+                          ? '适合百篇级文库拆成多份独立任务单交给多 Agent 并行处理'
+                          : '一键生成 $totalBatches 份无冲突任务单与 batches_index.json',
+                      maxLines: 2,
+                    ),
+                    onTap: batchPending.isEmpty
+                        ? null
+                        : () => unawaited(() async {
+                            final exported =
+                                await AgentWorkspace.exportBatchFiles(
+                                  store: store,
+                                  pending: batchPending,
+                                  batchSize: _batchSize,
+                                  collectionName: scopeName,
+                                );
+                            showMessage(
+                              '已生成 ${exported.batchCount} 批任务单：${exported.folder.path}',
+                              level: BannerLevel.success,
+                            );
+                            await openFolder(exported.folder.path);
+                          }()),
                   ),
                 ],
               ),

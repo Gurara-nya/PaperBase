@@ -84,8 +84,16 @@ abstract final class PlatformBridge {
     }
   }
 
-  /// Opens [pdfPath] directly inside Lumina PDF on Android via `FileProvider`.
-  static Future<bool> openInAndroidLumina(String pdfPath, {String title = ''}) async {
+  /// Opens [pdfPath] directly inside Lumina PDF on Android via `FileProvider`,
+  /// granting read+write URI access so Lumina PDF can save annotations back in
+  /// place and passing optional [page], [quote] and [paperbaseMarksJson].
+  static Future<bool> openInAndroidLumina(
+    String pdfPath, {
+    String title = '',
+    int? page,
+    String? quote,
+    String? paperbaseMarksJson,
+  }) async {
     if (kIsWeb || !Platform.isAndroid) {
       return false;
     }
@@ -93,10 +101,27 @@ abstract final class PlatformBridge {
       return await _channel.invokeMethod<bool>('openInLumina', {
             'path': pdfPath,
             'title': title,
+            if (page != null && page > 0) 'page': page,
+            if (quote != null && quote.trim().isNotEmpty) 'quote': quote.trim(),
+            if (paperbaseMarksJson != null && paperbaseMarksJson.isNotEmpty)
+              'paperbaseMarks': paperbaseMarksJson,
           }) ??
           false;
     } on Object {
       return false;
+    }
+  }
+
+  /// Ensures external shared-directory access on Android 11+ when choosing a
+  /// user-managed sync folder (e.g. Syncthing / FolderSync / Obsidian).
+  static Future<bool> ensureAndroidStorageAccess() async {
+    if (kIsWeb || !Platform.isAndroid) {
+      return true;
+    }
+    try {
+      return await _channel.invokeMethod<bool>('ensureStorageAccess') ?? true;
+    } on Object {
+      return true;
     }
   }
 

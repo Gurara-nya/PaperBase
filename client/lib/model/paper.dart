@@ -466,12 +466,18 @@ class Highlight {
   final DateTime createdAt;
   final bool demo;
 
-  Highlight copyWith({int? color, String? note}) => Highlight(
+  Highlight copyWith({
+    int? page,
+    String? quote,
+    int? at,
+    int? color,
+    String? note,
+  }) => Highlight(
     id: id,
     paperId: paperId,
-    page: page,
-    quote: quote,
-    at: at,
+    page: page ?? this.page,
+    quote: quote ?? this.quote,
+    at: at ?? this.at,
     color: color ?? this.color,
     note: note ?? this.note,
     createdAt: createdAt,

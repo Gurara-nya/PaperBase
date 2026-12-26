@@ -5,9 +5,11 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
@@ -49,7 +51,13 @@ class MainActivity : FlutterActivity() {
                 "openInLumina" -> {
                     val path = call.argument<String>("path") ?: ""
                     val title = call.argument<String>("title") ?: "PDF"
-                    result.success(openInLumina(path, title))
+                    val page = call.argument<Int>("page")
+                    val quote = call.argument<String>("quote")
+                    val marks = call.argument<String>("paperbaseMarks")
+                    result.success(openInLumina(path, title, page, quote, marks))
+                }
+                "ensureStorageAccess" -> {
+                    result.success(ensureStorageAccess())
                 }
                 "shareFile" -> {
                     val path = call.argument<String>("path") ?: ""
@@ -101,7 +109,35 @@ class MainActivity : FlutterActivity() {
         false
     }
 
-    private fun openInLumina(path: String, title: String): Boolean {
+    private fun ensureStorageAccess(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return true
+        }
+        if (Environment.isExternalStorageManager()) {
+            return true
+        }
+        return try {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                Uri.parse("package:$packageName"),
+            )
+            startActivity(intent)
+            false
+        } catch (_: Exception) {
+            try {
+                startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+            } catch (_: Exception) {}
+            false
+        }
+    }
+
+    private fun openInLumina(
+        path: String,
+        title: String,
+        page: Int?,
+        quote: String?,
+        paperbaseMarks: String?,
+    ): Boolean {
         val file = File(path)
         if (!file.isFile || !isLuminaInstalled()) return false
         return try {
@@ -114,6 +150,15 @@ class MainActivity : FlutterActivity() {
                 setDataAndType(uri, "application/pdf")
                 setPackage(LUMINA_PACKAGE)
                 clipData = ClipData.newRawUri(title, uri)
+                if (page != null && page > 0) {
+                    putExtra("page_number", page)
+                }
+                if (!quote.isNullOrBlank()) {
+                    putExtra("quote", quote)
+                }
+                if (!paperbaseMarks.isNullOrBlank()) {
+                    putExtra("paperbase_marks", paperbaseMarks)
+                }
                 addFlags(
                     Intent.FLAG_GRANT_READ_URI_PERMISSION or
                         Intent.FLAG_GRANT_WRITE_URI_PERMISSION or

@@ -133,7 +133,7 @@ List<PopupMenuItem> paperMenuItems(
         glyph: AppGlyphs.importFile,
         onPressed: () => unawaited(attachPdf(ref, one)),
       ),
-    if (one != null && (one.hasFile || readsFolders || !isDesktop))
+    if (one != null)
       PopupMenuItem(
         label: '外部与导出',
         glyph: AppGlyphs.export,
@@ -160,17 +160,17 @@ List<PopupMenuItem> paperMenuItems(
                     ref.read(storeProvider),
                     one,
                   ),
-                  message: '已复制论文路径与文库指南位置',
+                  message: '已复制论文路径与抽取说明',
                 ),
               ),
             ),
-          if (!isDesktop && one.hasFile)
+          if (!readsFolders && one.hasFile)
             PopupMenuItem(
               label: '分享或导出 PDF',
               glyph: AppGlyphs.export,
               onPressed: () => unawaited(sharePaperPdf(ref, one)),
             ),
-          if (!isDesktop)
+          if (!readsFolders)
             PopupMenuItem(
               label: '分享笔记与批注',
               glyph: AppGlyphs.copy,
@@ -263,15 +263,25 @@ void processPapers(WidgetRef ref, List<Paper> papers) {
   ref.read(queueProvider.notifier).redo(withFiles);
 }
 
-/// Opens [paper] in Lumina PDF and watches for saved annotations on desktop.
-Future<bool> launchInLumina(WidgetRef ref, Paper paper) async {
+/// Opens [paper] in Lumina PDF (jumping to [page] / [quote] when provided and
+/// passing native highlights for bidirectional mirroring) and watches for saves.
+Future<bool> launchInLumina(
+  WidgetRef ref,
+  Paper paper, {
+  int? page,
+  String? quote,
+}) async {
   final store = ref.read(storeProvider);
   final settings = ref.read(settingsProvider);
   final notifier = ref.read(libraryProvider.notifier);
+  final nativeMarks = ref.read(highlightsProvider(paper.id));
   final opened = await LuminaBridge.openPaper(
     paper: paper,
     store: store,
     settings: settings,
+    page: page,
+    quote: quote,
+    nativeHighlights: nativeMarks,
     onSavedInLumina: ({
       required newDigest,
       required newBytes,

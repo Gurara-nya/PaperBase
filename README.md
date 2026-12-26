@@ -9,13 +9,14 @@
 ## 功能
 
 - **入库与整理**：支持选择或拖入 PDF 与 BibTeX（Zotero、JabRef、EndNote 导出可补全题录并收进关联 PDF）、系统“打开方式／分享到 PaperBase”以及监视文件夹自动入库；支持按 DOI 或 arXiv 编号向 Crossref 与 arXiv 查询登记题录；自动标出疑似重复论文，合并时保留全部标签、笔记和划线。
-- **与 [Lumina PDF](https://github.com/Gurara-nya/Lumina-PDF) 双向联动**：
-  - 在 Windows、macOS 与 Android 上自动识别已安装的 Lumina PDF，可一键“用 Lumina PDF 打开”（或设为默认阅读器）使用压感钢笔、图形框选、术语表划词翻译等能力。
-  - 在 Lumina PDF 中按 `Ctrl+S` / `⌘S` 将批注增量写入 PDF 后，PaperBase 会自动识别 `/LuminaData` 与标准 PDF 批注并实时同步回文库划线与批注列表，全库可搜、Agent 可查；在 Lumina PDF 中点“分享”也可把 PDF 连同内嵌批注一键送入 PaperBase。
+- **与 [Lumina PDF](https://github.com/Gurara-nya/Lumina-PDF) 深度双向互通**：
+  - 在 Windows、macOS 与 Android 上自动识别已安装的 Lumina PDF，可一键“用 Lumina PDF 打开”（或设为默认阅读器）；点击知识卡片或审阅证据时，支持**直接带页码与原句深跳至 Lumina PDF 对应位置并高亮该句**。
+  - **双向批注镜像与原位回流**：PaperBase 内置阅读器划的高亮会自动同步带入 Lumina PDF；在 Lumina PDF 中使用压感钢笔、图形框选、便签与划线批注并保存后（桌面端 `Ctrl+S` / `⌘S`，Android 端通过可写 `FileProvider` 原位写回并在返回时自动重扫），`/LuminaData` 无损批注会秒级同步回 PaperBase，全库可搜、Agent 可查。
 - **内置阅读与引用**：连续滚动、缩放、跳页、目录与缩略图、全文搜索；选中文字可四色划线、写批注、复制、就该段查证；笔记与批注可一键复制或分享为 Markdown，引用支持 BibTeX、GB/T 7714 和 APA。
-- **面向外部 Agent 的纯本地文件协议 + MCP 服务**：
-  - 导入 PDF 后自动通过内置 PDFium 提取逐页纯文本（`index/text/<id>.txt`，每页以 `=== 第 N 页 ===` 标记），并在文库根目录实时生成 **`AGENTS.md`** 与 **`index/manifest.json`**，让外部 Agent 一眼看清所有 PDF 路径、逐页文本路径、待整理队列与待审稿件。
-  - 外部 Agent 把抽取结果或审阅报告写成 JSON 放入 `index/inbox/`（或调用本地 MCP 服务 `http://127.0.0.1:7423/mcp` 的 9 个工具），PaperBase 会实时热加载并在 PDF 当页逐字核验每条 `quote`，对不上的句子自动剔除，核验通过后自动归档更新。
+- **面向外部 Agent 的纯本地文件协议 + 百篇分批派发 + MCP 服务**：
+  - 导入论文与待审稿件 PDF 后自动通过内置 PDFium 提取逐页纯文本（`index/text/<id>.txt`，每页以 `=== 第 N 页 ===` 标记），并在文库根目录实时生成 **`AGENTS.md`** 与 **`index/manifest.json`**；针对百篇级大文库支持按合集与每批 5/10/20 篇**一键导出无冲突分批任务单（`index/batches/`）**供多 Agent 并行抽取。
+  - 外部 Agent 把知识抽取、审阅报告或笔记 JSON 放入 `index/inbox/`（或调用本地 MCP 服务 `http://127.0.0.1:7423/mcp` 的 9 个工具），PaperBase 会实时热加载并对**知识条目、论断、审阅证据及笔记依据全部执行 PDF 当页逐字防幻觉核验**，无法在原文定位的伪造引文自动剔除。
+  - Android 手机端除 `.paperbase` 备份包外，还支持绑定自定义跨设备同步目录（如 Syncthing、FolderSync、Obsidian 共享目录）。
 
 详见 [功能清单](docs/features.md) 与 [外部 Agent 文件协议与 MCP 接口](docs/backend.md)。
 

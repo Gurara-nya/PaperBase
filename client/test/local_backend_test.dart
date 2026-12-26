@@ -586,6 +586,247 @@ void main() {
           1,
         );
         expect(container.library.papers['p-1']!.state, IndexState.ready);
+
+        // 3. add_note & submit_review strictly strip fabricated quotes!
+        final noteRes = await _postJson(
+          port,
+          '/mcp',
+          {
+            'jsonrpc': '2.0',
+            'id': 3,
+            'method': 'tools/call',
+            'params': {
+              'name': 'add_note',
+              'arguments': {
+                'paper_id': 'p-1',
+                'text': '核对液膜夹带比例',
+                'passages': [
+                  {
+                    'page': 1,
+                    'quote':
+                        'Entrainment accounts for 42% of the total regression rate.',
+                  },
+                  {
+                    'page': 1,
+                    'quote': 'Fabricated quote that does not exist anywhere.',
+                  },
+                ],
+              },
+            },
+          },
+          token: writerSecret,
+        );
+        expect(
+          noteRes.json!['result']['structuredContent']['verified_passages'],
+          1,
+        );
+        expect(container.read(pendingNotesProvider).single.passages.length, 1);
+
+        final revRes = await _postJson(
+          port,
+          '/mcp',
+          {
+            'jsonrpc': '2.0',
+            'id': 4,
+            'method': 'tools/call',
+            'params': {
+              'name': 'submit_review',
+              'arguments': {
+                'manuscript_id': 'm-1',
+                'title': '稿件引文校验',
+                'findings': [
+                  {
+                    'verdict': 'supported',
+                    'severity': 'note',
+                    'title': '真实引文保留，虚构引文剔除',
+                    'page': 1,
+                    'quote': '草稿原句',
+                    'comment': '核查结果',
+                    'evidence': [
+                      {
+                        'paper_id': 'p-1',
+                        'page': 1,
+                        'stance': 'supports',
+                        'quote':
+                            'Entrainment accounts for 42% of the total regression rate.',
+                      },
+                      {
+                        'paper_id': 'p-1',
+                        'page': 1,
+                        'stance': 'supports',
+                        'quote':
+                            'Completely hallucinated sentence never in PDF.',
+                      },
+                    ],
+                  },
+                ],
+              },
+            },
+          },
+          token: writerSecret,
+        );
+        expect(
+          revRes.json!['result']['structuredContent']['findings_count'],
+          1,
+        );
+        final recordedReview = container.library.reviews.single;
+        expect(recordedReview.findings.single.evidence.length, 1);
+        expect(
+          recordedReview.findings.single.evidence.single.passage.quote,
+          contains('42%'),
+        );
+      },
+    );
+  });
+
+  group('v0.3.0 manuscript pre-extraction, batch slicing & two-way Lumina sync', () {
+    test(
+      'auto-extracts manuscript page text in manifest, slices 100+ pending batches, and round-trips pb- highlights & erased Lumina revisions',
+      () async {
+        final home = scratch();
+        Directory(p.join(home.path, 'papers')).createSync(recursive: true);
+        for (var i = 1; i <= 12; i++) {
+          File(p.join(home.path, 'papers', 'p-$i.pdf')).writeAsStringSync('%PDF');
+        }
+        File(p.join(home.path, 'papers', 'm-draft.pdf')).writeAsStringSync('%PDF');
+
+        final papers = [
+          for (var i = 1; i <= 12; i++)
+            paper(
+              'p-$i',
+              title: 'Paper Number $i',
+              file: 'papers/p-$i.pdf',
+              collections: i <= 7 ? const ['c-prop'] : const [],
+            ),
+          paper(
+            'm-draft',
+            title: 'Draft Manuscript',
+            kind: PaperKind.manuscript,
+            file: 'papers/m-draft.pdf',
+          ).copyWith(pages: 0),
+        ];
+
+        final nativeHighlight = Highlight(
+          id: 'h-native-1',
+          paperId: 'p-1',
+          page: 1,
+          quote: 'Entrainment dominates liquid film mass loss.',
+          color: 0,
+          note: 'PaperBase 内置批注',
+          createdAt: DateTime(2026, 12, 26, 10),
+        );
+
+        final container = stateOver(
+          libraryOf(
+            papers,
+            collections: const [
+              Collection(id: 'c-prop', name: '推进剂退移', color: 1),
+            ],
+            highlights: [nativeHighlight],
+          ),
+          folder: home,
+        );
+        final store = container.store;
+
+        // 1. writeManifestAndGuide auto-extracts `index/text/m-draft.txt`!
+        await AgentWorkspace.writeManifestAndGuide(
+          store: store,
+          library: container.library,
+          settings: const AppSettings(autoIndex: false),
+          ownKnowledge: const KnowledgeBase(),
+          pdfReader: (_, _) async => const ['Page 1 of draft', 'Page 2 of draft'],
+        );
+        final manifest = jsonDecode(
+          AgentWorkspace.manifestFile(store).readAsStringSync(),
+        ) as Map<String, dynamic>;
+        final msEntry = (manifest['manuscripts'] as List).single as Map;
+        expect(msEntry['id'], 'm-draft');
+        expect(msEntry['text_extracted'], isTrue);
+        expect(msEntry['pages'], 2);
+
+        // 2. Batch task slicing splits 12 pending papers into 3 collision-free batches of 5.
+        final allPending = AgentWorkspace.pendingPapersOf(
+          library: container.library,
+          ownKnowledge: const KnowledgeBase(),
+        );
+        expect(allPending.length, 12);
+        final scopedPending = AgentWorkspace.pendingPapersOf(
+          library: container.library,
+          ownKnowledge: const KnowledgeBase(),
+          collectionId: 'c-prop',
+        );
+        expect(scopedPending.length, 7);
+
+        final exported = await AgentWorkspace.exportBatchFiles(
+          store: store,
+          pending: allPending,
+          batchSize: 5,
+        );
+        expect(exported.batchCount, 3);
+        expect(
+          File(p.join(exported.folder.path, 'batch_001.md')).existsSync(),
+          isTrue,
+        );
+        expect(
+          File(p.join(exported.folder.path, 'batch_003.md')).existsSync(),
+          isTrue,
+        );
+        final batchesIdx = jsonDecode(
+          File(p.join(exported.folder.path, 'batches_index.json'))
+              .readAsStringSync(),
+        ) as Map<String, dynamic>;
+        expect(batchesIdx['total_batches'], 3);
+
+        // 3. Outbound PaperBase -> Lumina marks & inbound `pb-` round-trip update!
+        final outbound = LuminaBridge.serializeNativeMarks([nativeHighlight]);
+        expect(outbound.single['id'], 'pb-h-native-1');
+        expect(
+          outbound.single['quote'],
+          'Entrainment dominates liquid film mass loss.',
+        );
+
+        final roundTripPdf = Uint8List.fromList(
+          utf8.encode('''%PDF-1.4
+1 0 obj << /Type /Catalog >> endobj
+%%EOF
+%Lumina-Revision-SHA256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+9 0 obj
+<< /Type /Annot /Subtype /Highlight /LuminaData ({"kind":"textMarkup","id":"pb-h-native-1","pageNumber":1,"colorValue":4285841660,"quotedText":"Entrainment dominates liquid film mass loss.","comment":"在 Lumina PDF 中补充了批注"}) >>
+endobj
+trailer << /LuminaBase 42 >>
+%%EOF'''),
+        );
+        final parsedBack = LuminaBridge.extractEmbeddedHighlightsFromBytes(
+          roundTripPdf,
+          paperId: 'p-1',
+          pages: const ['Entrainment dominates liquid film mass loss.'],
+        );
+        expect(parsedBack.single.id, 'h-native-1');
+        final changed = container.edits.syncEmbeddedHighlights(
+          'p-1',
+          parsedBack,
+          replaceExistingEmbedded: true,
+        );
+        expect(changed, 1);
+        // Updated in-place on original `h-native-1`, zero duplicate created!
+        expect(container.library.highlights.length, 1);
+        expect(
+          container.library.highlights.single.note,
+          '在 Lumina PDF 中补充了批注',
+        );
+
+        // 4. If Lumina PDF later removes all marks (`removeLumina` appends a
+        //    clean revision without `/LuminaData` or `/LuminaBase`), older
+        //    revision marks do NOT resurrect!
+        final revertedPdf = Uint8List.fromList([
+          ...roundTripPdf,
+          ...utf8.encode('\n10 0 obj << /Annots [] >> endobj\ntrailer << >>\n%%EOF\n'),
+        ]);
+        final afterRevert = LuminaBridge.extractEmbeddedHighlightsFromBytes(
+          revertedPdf,
+          paperId: 'p-1',
+        );
+        expect(afterRevert, isEmpty);
       },
     );
   });

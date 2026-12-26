@@ -46,6 +46,9 @@ abstract final class AgentWorkspace {
   static Directory inboxDoneDir(LibraryStore store) =>
       Directory(p.join(store.root.path, 'index', 'inbox', 'done'));
 
+  static Directory batchesDir(LibraryStore store) =>
+      Directory(p.join(store.root.path, 'index', 'batches'));
+
   /// Writes `index/manifest.json` and `AGENTS.md` so any external agent pointed
   /// at the library folder immediately knows every PDF path, page-text path,
   /// pending queue item, manuscript, and write-back contract.
@@ -54,6 +57,7 @@ abstract final class AgentWorkspace {
     required Library library,
     required AppSettings settings,
     required KnowledgeBase ownKnowledge,
+    PdfPagesReader? pdfReader,
   }) async {
     final root = store.root.path;
     await inboxDir(store).create(recursive: true);
@@ -106,13 +110,33 @@ abstract final class AgentWorkspace {
     )) {
       final pdfPath = pdfPathOf(ms, store);
       final txtFile = textCacheFile(store, ms.id);
+      var hasTxt = await txtFile.exists();
+      var pageCount = ms.pages;
+      if (!hasTxt && ms.hasFile && pdfPath != null && await File(pdfPath).exists()) {
+        final extracted = await loadOrExtractPages(
+          ms,
+          store,
+          reader: pdfReader,
+        );
+        if (extracted != null && extracted.isNotEmpty) {
+          hasTxt = true;
+          if (pageCount <= 0) {
+            pageCount = extracted.length;
+          }
+        }
+      } else if (hasTxt && pageCount <= 0) {
+        final cached = await loadOrExtractPages(ms, store, reader: pdfReader);
+        if (cached != null && cached.isNotEmpty) {
+          pageCount = cached.length;
+        }
+      }
       manuscripts.add({
         'id': ms.id,
         'title': ms.title,
-        'pages': ms.pages,
+        'pages': pageCount,
         'pdf_path': ?pdfPath,
         'text_path': txtFile.path,
-        'text_extracted': await txtFile.exists(),
+        'text_extracted': hasTxt,
       });
     }
 
@@ -488,7 +512,41 @@ abstract final class AgentWorkspace {
     );
   }
 
-  static ReviewTask? parseReviewSubmission(Json raw, Library library, {String fallbackAgent = '外部 Agent'}) {
+  /// Verifies proposed note passages against [pages], stripping any quote that
+  /// cannot be located on the PDF pages.
+  static List<NotePassage> verifyNotePassages(
+    List<NotePassage> rawPassages,
+    List<String>? pages,
+  ) {
+    if (rawPassages.isEmpty) {
+      return const [];
+    }
+    if (pages == null || pages.isEmpty) {
+      return [
+        for (final pItem in rawPassages)
+          if (pItem.quote.trim().isNotEmpty) pItem,
+      ];
+    }
+    final verified = <NotePassage>[];
+    for (final pItem in rawPassages) {
+      final clean = pItem.quote.trim();
+      if (clean.isEmpty) {
+        continue;
+      }
+      final hit = verifyQuoteOnPages(pages, clean, pItem.page);
+      if (hit != null) {
+        verified.add(NotePassage(quote: hit.quote, page: hit.page));
+      }
+    }
+    return verified;
+  }
+
+  static ReviewTask? parseReviewSubmission(
+    Json raw,
+    Library library, {
+    Map<String, List<String>>? pagesByPaper,
+    String fallbackAgent = '外部 Agent',
+  }) {
     final manuscriptId = raw.str('manuscript_id', raw.str('manuscriptId')).trim();
     final manuscripts = [
       for (final p in library.papers.values)
@@ -502,14 +560,78 @@ abstract final class AgentWorkspace {
       return null;
     }
     final targetId = manuscript?.id ?? manuscriptId;
+    final manuscriptPages = pagesByPaper?[targetId];
     final worksMap = <String, Paper>{
       for (final p in library.works) p.id: p,
     };
     final title = raw.str('title').trim().isNotEmpty
         ? raw.str('title').trim()
         : '${manuscript?.title ?? '外部稿件'} 审阅';
-    final findings = <Finding>[
-      for (final (index, item) in rawFindings.indexed)
+    final findings = <Finding>[];
+    for (final (index, item) in rawFindings.indexed) {
+      var findingQuote = item.str('quote').trim();
+      var findingPage = item.integer('page', 1);
+      if (findingQuote.isNotEmpty &&
+          manuscriptPages != null &&
+          manuscriptPages.isNotEmpty) {
+        final verifiedMs = verifyQuoteOnPages(
+          manuscriptPages,
+          findingQuote,
+          findingPage,
+        );
+        if (verifiedMs != null) {
+          findingQuote = verifiedMs.quote;
+          findingPage = verifiedMs.page;
+        }
+      }
+
+      final verifiedEvidence = <Evidence>[];
+      for (final ev in item.list('evidence', (e) => e)) {
+        final evPaperId = ev.str('paperId', ev.str('paper_id')).trim();
+        if (!worksMap.containsKey(evPaperId)) {
+          continue;
+        }
+        final rawEvQuote = ev.str('quote').trim();
+        if (rawEvQuote.isEmpty) {
+          continue;
+        }
+        final rawEvPage = ev.integer('page', 1);
+        final citedPages = pagesByPaper?[evPaperId];
+        if (citedPages != null && citedPages.isNotEmpty) {
+          final hit = verifyQuoteOnPages(citedPages, rawEvQuote, rawEvPage);
+          if (hit == null) {
+            // Strip fabricated / unlocateable evidence quote!
+            continue;
+          }
+          verifiedEvidence.add(
+            Evidence(
+              stance: ev.choice('stance', Stance.values, Stance.qualifies),
+              note: ev.str('note'),
+              passage: Passage(
+                paperId: evPaperId,
+                quote: hit.quote,
+                page: hit.page,
+                section: ev.str('section'),
+              ),
+            ),
+          );
+        } else {
+          verifiedEvidence.add(
+            Evidence(
+              stance: ev.choice('stance', Stance.values, Stance.qualifies),
+              note: ev.str('note'),
+              passage: Passage(
+                paperId: evPaperId,
+                quote: rawEvQuote,
+                page: rawEvPage,
+                section: ev.str('section'),
+              ),
+            ),
+          );
+        }
+      }
+
+      findings.add(
         Finding(
           id: item.str('id', newId('f$index')),
           verdict: item.choice('verdict', Verdict.values, Verdict.doubtful),
@@ -517,30 +639,16 @@ abstract final class AgentWorkspace {
           title: item.str('title', '意见 ${index + 1}'),
           passage: Passage(
             paperId: targetId,
-            quote: item.str('quote'),
-            page: item.integer('page', 1),
+            quote: findingQuote,
+            page: findingPage,
             section: item.str('section'),
           ),
           comment: item.str('comment'),
           suggestion: item.str('suggestion'),
-          evidence: [
-            for (final ev in item.list('evidence', (e) => e))
-              if (worksMap.containsKey(
-                ev.str('paperId', ev.str('paper_id')),
-              ))
-                Evidence(
-                  stance: ev.choice('stance', Stance.values, Stance.qualifies),
-                  note: ev.str('note'),
-                  passage: Passage(
-                    paperId: ev.str('paperId', ev.str('paper_id')),
-                    quote: ev.str('quote'),
-                    page: ev.integer('page', 1),
-                    section: ev.str('section'),
-                  ),
-                ),
-          ],
+          evidence: verifiedEvidence,
         ),
-    ];
+      );
+    }
     return ReviewTask(
       id: raw.str('id').trim().isNotEmpty ? raw.str('id').trim() : newId('r'),
       title: title,
@@ -628,10 +736,139 @@ abstract final class AgentWorkspace {
   }
 
   static String paperLocationBrief(LibraryStore store, Paper paper) => [
-    '论文 ID：${paper.id}',
-    '标题：${paper.title}',
-    if (pdfPathOf(paper, store) case final pdf?) 'PDF 路径：$pdf',
-    '逐页文本：${textCacheFile(store, paper.id).path}',
-    '文库指南：${agentsGuideFile(store).path}',
+    '请按 ${agentsGuideFile(store).path} 的规范，为这篇论文抽取一句话中文概括、知识条目（问题/方法/数据/结果/局限）与论断证据，并将 JSON 结果写入 ${p.join(inboxDir(store).path, '${paper.id}.json')}（或调用本地 MCP 的 save_paper_knowledge 工具）：',
+    '',
+    '- 论文 ID：${paper.id}',
+    '- 标题：${paper.title}',
+    if (pdfPathOf(paper, store) case final pdf?) '- PDF 路径：$pdf',
+    '- 逐页文本：${textCacheFile(store, paper.id).path}',
+    '- 文库指南：${agentsGuideFile(store).path}',
   ].join('\n');
+
+  /// Non-demo works that still need external-Agent knowledge extraction.
+  static List<Paper> pendingPapersOf({
+    required Library library,
+    required KnowledgeBase ownKnowledge,
+    String? collectionId,
+  }) {
+    final extractedIds = <String>{
+      for (final item in ownKnowledge.items) item.passage.paperId,
+    };
+    final pending = [
+      for (final paper in library.works)
+        if (!paper.demo &&
+            paper.hasFile &&
+            paper.state != IndexState.failed &&
+            !extractedIds.contains(paper.id) &&
+            (collectionId == null ||
+                collectionId.isEmpty ||
+                paper.collections.contains(collectionId)))
+          paper,
+    ]..sort((a, b) => b.addedAt.compareTo(a.addedAt));
+    return pending;
+  }
+
+  /// Self-contained prompt for one slice of a large library so multiple
+  /// external agents / subagents can process 100+ papers concurrently without
+  /// context overflow or `index/inbox/` filename collisions.
+  static String batchBrief({
+    required LibraryStore store,
+    required List<Paper> slice,
+    required int batchNumber,
+    required int totalBatches,
+    String? collectionName,
+  }) {
+    final pad = batchNumber.toString().padLeft(3, '0');
+    final outName = 'batch_${pad}_result.json';
+    final outPath = p.join(inboxDir(store).path, outName);
+    final scopeLabel =
+        collectionName == null || collectionName.isEmpty ? '全部待整理文献' : '合集「$collectionName」';
+    return [
+      '# PaperBase 分批知识抽取任务单（第 $batchNumber / $totalBatches 批 · $scopeLabel）',
+      '',
+      '请先阅读文库规范 `${agentsGuideFile(store).path}`，然后逐篇读取下方 ${slice.length} 篇论文的逐页纯文本（若某页含复杂图表可辅以阅读 PDF 原文），抽取每篇论文的一句话中文概括、结构化知识条目与跨文献论断。',
+      '',
+      '- **回写目标文件（唯一文件名，避免多 Agent 并发冲突）**：`$outPath`',
+      '- **原句校验铁律**：每条 `quote` 必须从对应物理第 `page` 页逐字照抄，PaperBase 热加载时会自动核对页码原句并剔除伪造引文。',
+      '',
+      '## 本批待处理论文（共 ${slice.length} 篇）',
+      '',
+      for (final (idx, paper) in slice.indexed) ...[
+        '${idx + 1}. **`${paper.id}`** — ${paper.title}',
+        '   - 逐页文本：`${textCacheFile(store, paper.id).path}`',
+        if (pdfPathOf(paper, store) case final pdf?) '   - PDF 原文：`$pdf`',
+      ],
+    ].join('\n');
+  }
+
+  /// Writes `batch_001.md` .. `batch_NNN.md` and `batches_index.json` into
+  /// `<library>/index/batches/` for parallel multi-agent execution.
+  static Future<({int batchCount, Directory folder})> exportBatchFiles({
+    required LibraryStore store,
+    required List<Paper> pending,
+    required int batchSize,
+    String? collectionName,
+  }) async {
+    final safeSize = batchSize.clamp(1, 100);
+    final dir = batchesDir(store);
+    await dir.create(recursive: true);
+    await for (final entity in dir.list()) {
+      if (entity is File &&
+          (p.basename(entity.path).startsWith('batch_') ||
+              p.basename(entity.path) == 'batches_index.json')) {
+        try {
+          await entity.delete();
+        } on FileSystemException {
+          // Ignore locked file.
+        }
+      }
+    }
+
+    final totalBatches =
+        pending.isEmpty ? 0 : ((pending.length + safeSize - 1) ~/ safeSize);
+    final manifestRows = <Json>[];
+    for (var i = 0; i < totalBatches; i++) {
+      final start = i * safeSize;
+      final end = (start + safeSize).clamp(0, pending.length);
+      final slice = pending.sublist(start, end);
+      final num = i + 1;
+      final pad = num.toString().padLeft(3, '0');
+      final mdFile = File(p.join(dir.path, 'batch_$pad.md'));
+      final inboxOut = p.join(inboxDir(store).path, 'batch_${pad}_result.json');
+      await mdFile.writeAsString(
+        batchBrief(
+          store: store,
+          slice: slice,
+          batchNumber: num,
+          totalBatches: totalBatches,
+          collectionName: collectionName,
+        ),
+        flush: true,
+      );
+      manifestRows.add({
+        'batch': num,
+        'total_batches': totalBatches,
+        'count': slice.length,
+        'prompt_file': mdFile.path,
+        'inbox_output_file': inboxOut,
+        'paper_ids': [for (final item in slice) item.id],
+      });
+    }
+
+    final idxFile = File(p.join(dir.path, 'batches_index.json'));
+    await idxFile.writeAsString(
+      const JsonEncoder.withIndent('  ').convert({
+        'created_at': DateTime.now().toIso8601String(),
+        'scope': collectionName ?? 'all_pending',
+        'total_pending_papers': pending.length,
+        'batch_size': safeSize,
+        'total_batches': totalBatches,
+        'agents_guide': agentsGuideFile(store).path,
+        'inbox_dir': inboxDir(store).path,
+        'batches': manifestRows,
+      }),
+      flush: true,
+    );
+    return (batchCount: totalBatches, folder: dir);
+  }
 }

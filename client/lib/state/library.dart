@@ -778,31 +778,48 @@ class LibraryNotifier extends Notifier<Library> {
     if (paper == null) {
       return 0;
     }
-    final keptNative = <Highlight>[];
+    final keptOthers = <Highlight>[];
+    final ownNative = <String, Highlight>{};
     final previousEmbedded = <String, Highlight>{};
     for (final entry in state.highlights) {
-      if (entry.paperId == paperId &&
-          entry.id.startsWith(luminaHighlightPrefix)) {
+      if (entry.paperId != paperId) {
+        keptOthers.add(entry);
+      } else if (entry.id.startsWith(luminaHighlightPrefix)) {
         previousEmbedded[entry.id] = entry;
       } else {
-        keptNative.add(entry);
+        ownNative[entry.id] = entry;
       }
     }
-    final nativeKeys = {
-      for (final entry in keptNative)
-        if (entry.paperId == paperId)
-          (entry.page, entry.quote.trim(), entry.note.trim()),
-    };
     final mergedEmbedded = <String, Highlight>{
       if (!replaceExistingEmbedded) ...previousEmbedded,
     };
     var changed = 0;
     for (final item in incoming) {
-      if (nativeKeys.contains((
-        item.page,
-        item.quote.trim(),
-        item.note.trim(),
-      ))) {
+      // Round-trip update of a highlight originally created in PaperBase
+      // (`pb-<id>` -> `<id>`).
+      if (ownNative[item.id] case final existingNative?) {
+        if (existingNative.quote != item.quote ||
+            existingNative.note != item.note ||
+            existingNative.color != item.color ||
+            existingNative.page != item.page) {
+          ownNative[item.id] = existingNative.copyWith(
+            page: item.page,
+            quote: item.quote,
+            at: item.at ?? existingNative.at,
+            color: item.color,
+            note: item.note,
+          );
+          changed++;
+        }
+        continue;
+      }
+      final duplicateOfNative = ownNative.values.any(
+        (entry) =>
+            entry.page == item.page &&
+            entry.quote.trim() == item.quote.trim() &&
+            entry.note.trim() == item.note.trim(),
+      );
+      if (duplicateOfNative) {
         continue;
       }
       final prev = previousEmbedded[item.id];
@@ -838,7 +855,11 @@ class LibraryNotifier extends Notifier<Library> {
     _set(
       state.copyWith(
         papers: updatedPapers,
-        highlights: [...keptNative, ...mergedEmbedded.values],
+        highlights: [
+          ...keptOthers,
+          ...ownNative.values,
+          ...mergedEmbedded.values,
+        ],
       ),
     );
     return changed;

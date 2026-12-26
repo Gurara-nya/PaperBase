@@ -62,11 +62,16 @@ void readPaper(
     return;
   }
   final settings = ref.read(settingsProvider);
-  if (passage == null && page == null && settings.preferLumina) {
+  if (settings.preferLumina) {
     unawaited(
       LuminaBridge.isAvailable(settings).then((available) async {
         if (available) {
-          final opened = await launchInLumina(ref, paper);
+          final opened = await launchInLumina(
+            ref,
+            paper,
+            page: passage?.page ?? page,
+            quote: passage?.quote,
+          );
           if (opened) {
             return;
           }

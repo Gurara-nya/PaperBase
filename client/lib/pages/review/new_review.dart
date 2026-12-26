@@ -8,6 +8,8 @@ import '../../app/messages.dart';
 import '../../data/agent_workspace.dart';
 import '../../data/backend.dart';
 import '../../data/importer.dart';
+import '../../data/local_backend.dart';
+import '../../data/pdf_extractor.dart';
 import '../../model/model.dart';
 import '../../state/state.dart';
 import '../../ui/ui.dart';
@@ -238,23 +240,46 @@ class _NewReviewState extends ConsumerState<_NewReview> {
                   ),
                   if (canHandToAgent)
                     FilledButton(
-                      onPressed: () {
+                      onPressed: () async {
+                        final store = ref.read(storeProvider);
                         final scopeCols = [
                           for (final col in library.collections)
                             if (_scope.contains(col.id)) col,
                         ];
+                        final pages = await loadOrExtractPages(
+                          manuscript,
+                          store,
+                          reader: backend is LocalBackend
+                              ? backend.pdfReader
+                              : null,
+                        );
+                        if (pages != null &&
+                            pages.isNotEmpty &&
+                            manuscript.pages <= 0) {
+                          ref
+                              .read(libraryProvider.notifier)
+                              .editPaper(
+                                manuscript.id,
+                                (own) => own.copyWith(pages: pages.length),
+                              );
+                        }
+                        if (backend is LocalBackend) {
+                          backend.scheduleManifestRefresh();
+                        }
                         unawaited(
                           copyText(
                             AgentWorkspace.reviewBrief(
-                              store: ref.read(storeProvider),
+                              store: store,
                               manuscript: manuscript,
                               checks: _checks,
                               scopeCollections: scopeCols,
                             ),
-                            message: '已复制稿件路径与审稿指令，交给外部 Agent 即可',
+                            message: '已生成稿件逐页文本并复制审稿指令，交给外部 Agent 即可',
                           ),
                         );
-                        Navigator.of(context).pop();
+                        if (context.mounted) {
+                          Navigator.of(context).pop();
+                        }
                       },
                       child: const Text('复制审稿指令与路径给 Agent'),
                     )

@@ -19,7 +19,32 @@ Future<String?> pickFolder(String title) async {
     dialogTitle: title,
     windowsOptions: _windows,
   );
-  return folder != null && folder.isScheme('file') ? folder.toFilePath() : null;
+  if (folder == null) {
+    return null;
+  }
+  if (folder.isScheme('file')) {
+    return folder.toFilePath();
+  }
+  if (folder.scheme.isEmpty && folder.path.isNotEmpty) {
+    return Uri.decodeComponent(folder.path);
+  }
+  if (Platform.isAndroid &&
+      folder.isScheme('content') &&
+      folder.authority == 'com.android.externalstorage.documents') {
+    final decoded = Uri.decodeComponent(folder.path);
+    final treeIdx = decoded.indexOf('/tree/');
+    if (treeIdx >= 0) {
+      final spec = decoded.substring(treeIdx + '/tree/'.length);
+      final colon = spec.indexOf(':');
+      if (colon > 0) {
+        final vol = spec.substring(0, colon);
+        final rel = spec.substring(colon + 1);
+        final base = vol == 'primary' ? '/storage/emulated/0' : '/storage/$vol';
+        return rel.isEmpty ? base : p.join(base, rel);
+      }
+    }
+  }
+  return null;
 }
 
 /// Files that end in one of [extensions]; empty where the choice was cancelled.

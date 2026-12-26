@@ -36,8 +36,10 @@ Future<void> main(List<String> arguments) async {
   AppWindow? window;
   PaperMcpServer? mcpServer;
   LocalBackend? activeBackend;
+  AppLifecycleListener? lifecycle;
 
   Future<Widget> open({String? folder}) async {
+    lifecycle?.dispose();
     await mcpServer?.stop();
     await activeBackend?.stopWatchingIndex();
     await LuminaBridge.disposeWatchers();
@@ -167,6 +169,13 @@ Future<void> main(List<String> arguments) async {
     if (settings.autoIndex) {
       container.read(queueProvider.notifier).start();
     }
+
+    lifecycle = AppLifecycleListener(
+      onResume: () {
+        unawaited(backend.reloadExternalChanges());
+        unawaited(LuminaBridge.checkPendingSyncs());
+      },
+    );
 
     unawaited(
       PlatformBridge.attachIncomingFiles(

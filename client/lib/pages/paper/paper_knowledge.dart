@@ -1,7 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/messages.dart';
+import '../../data/agent_workspace.dart';
 import '../../data/backend.dart';
+import '../../data/importer.dart';
 import '../../model/model.dart';
 import '../../state/state.dart';
 import '../../ui/ui.dart';
@@ -189,6 +194,14 @@ class _Pending extends ConsumerWidget {
         '逐页文本已就绪，把文库交给外部 Agent 抽取后，这里会列出问题、方法、结果和局限',
       ),
     };
+    final canCopyToAgent =
+        !able &&
+        !waitsBackend &&
+        readsFolders &&
+        paper.hasFile &&
+        !paper.demo &&
+        paper.state != IndexState.ready &&
+        paper.state != IndexState.failed;
     return EmptyNote(
       glyph: glyph,
       text: text,
@@ -196,6 +209,20 @@ class _Pending extends ConsumerWidget {
           ? TonalButton(
               label: '现在整理',
               onPressed: () => processPapers(ref, [paper]),
+            )
+          : canCopyToAgent
+          ? TonalButton(
+              glyph: AppGlyphs.copy,
+              label: '复制抽取指令给 Agent',
+              onPressed: () => unawaited(
+                copyText(
+                  AgentWorkspace.paperLocationBrief(
+                    ref.read(storeProvider),
+                    paper,
+                  ),
+                  message: '已复制这篇论文的路径与抽取说明',
+                ),
+              ),
             )
           : null,
     );

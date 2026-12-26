@@ -138,7 +138,7 @@ class _ReadingPageState extends ConsumerState<ReadingPage> {
                 ListItem.toggle(
                   leading: const GlyphIcon(PaperGlyphs.openBook),
                   title: const Text('默认用 Lumina PDF 打开论文'),
-                  subtitle: const Text('点知识或审阅原句定位时仍用内置阅读器标亮该句'),
+                  subtitle: const Text('点知识或审阅原句时也会直接跳到 Lumina PDF 对应页并定位原句，划线双向互通'),
                   value: settings.preferLumina,
                   onChanged: (value) => notifier.change(
                     (state) => state.copyWith(preferLumina: value),

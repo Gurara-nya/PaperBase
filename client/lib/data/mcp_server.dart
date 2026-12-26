@@ -862,12 +862,17 @@ class PaperMcpServer {
         if (text.isEmpty) {
           return _errorOutcome(paperId, '笔记内容 text 不能为空');
         }
+        final notePages = paper.hasFile ? await loadPages(paper) : null;
+        final verifiedPassages = AgentWorkspace.verifyNotePassages(
+          args.list('passages', NotePassage.fromJson),
+          notePages,
+        );
         final pending = PendingNote(
           id: newId('pn'),
           paperId: paper.id,
           agent: key.name,
           text: text,
-          passages: args.list('passages', NotePassage.fromJson),
+          passages: verifiedPassages,
           createdAt: DateTime.now(),
         );
         onPendingNote(pending);
@@ -879,14 +884,46 @@ class PaperMcpServer {
             'status': 'pending_confirmation',
             'note_id': pending.id,
             'paper_id': paper.id,
+            'verified_passages': verifiedPassages.length,
             'message': '已提交，等待用户在 PaperBase 中确认后写入论文笔记。',
           },
         );
 
       case AgentTool.submitReview:
+        final referencedIds = <String>{};
+        final msId = args.str('manuscript_id', args.str('manuscriptId')).trim();
+        if (msId.isNotEmpty) {
+          referencedIds.add(msId);
+        } else {
+          for (final pItem in library.papers.values) {
+            if (pItem.kind == PaperKind.manuscript) {
+              referencedIds.add(pItem.id);
+              break;
+            }
+          }
+        }
+        for (final f in args.list('findings', (entry) => entry)) {
+          for (final ev in f.list('evidence', (entry) => entry)) {
+            final pid = ev.str('paperId', ev.str('paper_id')).trim();
+            if (pid.isNotEmpty) {
+              referencedIds.add(pid);
+            }
+          }
+        }
+        final pagesByPaper = <String, List<String>>{};
+        for (final pid in referencedIds) {
+          final targetPaper = library.papers[pid];
+          if (targetPaper != null && targetPaper.hasFile) {
+            final pages = await loadPages(targetPaper);
+            if (pages != null && pages.isNotEmpty) {
+              pagesByPaper[pid] = pages;
+            }
+          }
+        }
         final task = AgentWorkspace.parseReviewSubmission(
           args,
           library,
+          pagesByPaper: pagesByPaper,
           fallbackAgent: key.name,
         );
         if (task == null) {
@@ -905,7 +942,7 @@ class PaperMcpServer {
             'status': 'recorded',
             'review_id': task.id,
             'findings_count': task.findings.length,
-            'message': '审阅意见已送达 PaperBase“审阅”页，用户可逐条核对原文并采纳或改写。',
+            'message': '审阅意见已通过原句核验并送达 PaperBase“审阅”页，用户可逐条核对原文并采纳或改写。',
           },
         );
     }

@@ -19,7 +19,33 @@ import 'settings.dart';
 import 'store.dart';
 
 const luminaHighlightPrefix = 'lumina-';
+const paperbaseExportPrefix = 'pb-';
 const luminaRepoUrl = 'https://github.com/Gurara-nya/Lumina-PDF';
+
+typedef LuminaSavedCallback =
+    void Function({
+      required String newDigest,
+      required int newBytes,
+      required List<Highlight> luminaHighlights,
+    });
+
+class _TrackedOpen {
+  _TrackedOpen({
+    required this.paper,
+    required this.pdfPath,
+    required this.store,
+    required this.lastModified,
+    required this.lastSize,
+    required this.onSaved,
+  });
+
+  final Paper paper;
+  final String pdfPath;
+  final LibraryStore store;
+  DateTime lastModified;
+  int lastSize;
+  final LuminaSavedCallback onSaved;
+}
 
 /// Bidirectional integration with the sister project **Lumina PDF**
 /// (`https://github.com/Gurara-nya/Lumina-PDF`):
@@ -33,6 +59,32 @@ const luminaRepoUrl = 'https://github.com/Gurara-nya/Lumina-PDF';
 class LuminaBridge {
   static final _watchers = <String, StreamSubscription<FileSystemEvent>>{};
   static final _debouncers = <String, Timer>{};
+  static final _trackedOpens = <String, _TrackedOpen>{};
+
+  static File get handoffFile =>
+      File(p.join(Directory.systemTemp.path, 'lumina_paperbase_handoff.json'));
+
+  /// Serializes PaperBase-authored highlights into a compact JSON payload that
+  /// Lumina PDF materializes into editable PDF text-markup annotations.
+  static List<Map<String, dynamic>> serializeNativeMarks(
+    List<Highlight> highlights,
+  ) => [
+    for (final h in highlights)
+      if (!h.demo &&
+          !h.id.startsWith(luminaHighlightPrefix) &&
+          h.quote.trim().isNotEmpty)
+        {
+          'id': '$paperbaseExportPrefix${h.id}',
+          'pageNumber': h.page,
+          'quote': h.quote,
+          if (h.at != null) 'at': h.at,
+          'colorValue':
+              highlightColors[h.color.clamp(0, highlightColors.length - 1)]
+                  .toARGB32(),
+          if (h.note.trim().isNotEmpty) 'comment': h.note.trim(),
+          'createdAt': h.createdAt.toIso8601String(),
+        },
+  ];
 
   /// Finds the Lumina PDF executable or `.app` bundle on desktop, preferring
   /// [configuredPath] when set and valid.
@@ -130,43 +182,101 @@ class LuminaBridge {
     return preview.path;
   }
 
-  /// Launches Lumina PDF on [paper] and starts watching the PDF file on desktop
-  /// so edits saved in Lumina PDF (`Ctrl+S` / `⌘S`) sync right back.
+  /// Launches Lumina PDF on [paper] (optionally jumping directly to [page] and
+  /// highlighting [quote], and handing over [nativeHighlights] for two-way
+  /// annotation mirroring) and watches for saved edits on desktop & Android.
   static Future<bool> openPaper({
     required Paper paper,
     required LibraryStore store,
     required AppSettings settings,
-    void Function({
-      required String newDigest,
-      required int newBytes,
-      required List<Highlight> luminaHighlights,
-    })?
-    onSavedInLumina,
+    int? page,
+    String? quote,
+    List<Highlight> nativeHighlights = const [],
+    LuminaSavedCallback? onSavedInLumina,
   }) async {
     final pdfPath = await ensureLocalPdfPath(paper, store);
     if (pdfPath == null) {
       return false;
     }
+    final targetPage = page != null && page > 0
+        ? page
+        : (paper.lastPage > 1 ? paper.lastPage : null);
+    final cleanQuote = quote?.trim();
+    final marks = serializeNativeMarks(nativeHighlights);
+
     if (Platform.isAndroid) {
-      return PlatformBridge.openInAndroidLumina(pdfPath, title: paper.title);
+      final ok = await PlatformBridge.openInAndroidLumina(
+        pdfPath,
+        title: paper.title,
+        page: targetPage,
+        quote: cleanQuote,
+        paperbaseMarksJson: marks.isEmpty ? null : jsonEncode(marks),
+      );
+      if (ok && !paper.file.startsWith('asset:') && onSavedInLumina != null) {
+        _trackForResumeSync(
+          paper: paper,
+          pdfPath: pdfPath,
+          store: store,
+          onSaved: onSavedInLumina,
+        );
+      }
+      return ok;
     }
+
     final target = resolveDesktopPath(settings.luminaPath);
     if (target == null) {
       return false;
     }
+
+    // Write ephemeral handoff ticket so even an already-running macOS/Windows
+    // Lumina PDF instance picks up target page, quote, and PaperBase marks.
+    try {
+      await handoffFile.writeAsString(
+        jsonEncode({
+          'path': p.canonicalize(pdfPath),
+          'timestampMs': DateTime.now().millisecondsSinceEpoch,
+          'page': ?targetPage,
+          if (cleanQuote != null && cleanQuote.isNotEmpty) 'quote': cleanQuote,
+          if (marks.isNotEmpty) 'marks': marks,
+        }),
+        flush: true,
+      );
+    } on FileSystemException {
+      // Optional handoff hint; CLI arguments still carry page & quote.
+    }
+
+    final cliFlags = <String>[
+      if (targetPage != null) '--page=$targetPage',
+      if (cleanQuote != null && cleanQuote.isNotEmpty) '--quote=$cleanQuote',
+    ];
+
     try {
       if (Platform.isWindows) {
         await Process.start(
           target,
-          [pdfPath],
+          [...cliFlags, pdfPath],
           mode: ProcessStartMode.detached,
         );
       } else if (Platform.isMacOS) {
-        await Process.start('open', ['-a', target, pdfPath]);
+        await Process.start(
+          'open',
+          [
+            '-a',
+            target,
+            pdfPath,
+            if (cliFlags.isNotEmpty) ...['--args', ...cliFlags],
+          ],
+        );
       } else {
         return false;
       }
       if (!paper.file.startsWith('asset:') && onSavedInLumina != null) {
+        _trackForResumeSync(
+          paper: paper,
+          pdfPath: pdfPath,
+          store: store,
+          onSaved: onSavedInLumina,
+        );
         _watchPdfForLuminaSaves(
           paper: paper,
           pdfPath: pdfPath,
@@ -177,6 +287,64 @@ class LuminaBridge {
       return true;
     } on ProcessException {
       return false;
+    }
+  }
+
+  static void _trackForResumeSync({
+    required Paper paper,
+    required String pdfPath,
+    required LibraryStore store,
+    required LuminaSavedCallback onSaved,
+  }) {
+    try {
+      final stat = File(pdfPath).statSync();
+      final key = p.canonicalize(pdfPath);
+      _trackedOpens[key] = _TrackedOpen(
+        paper: paper,
+        pdfPath: pdfPath,
+        store: store,
+        lastModified: stat.modified,
+        lastSize: stat.size,
+        onSaved: onSaved,
+      );
+    } on FileSystemException {
+      // File inaccessible.
+    }
+  }
+
+  /// Re-checks any PDFs handed to Lumina PDF (especially on Android after
+  /// returning from Lumina PDF's writable `FileProvider` save).
+  static Future<void> checkPendingSyncs() async {
+    for (final entry in _trackedOpens.values.toList()) {
+      final file = File(entry.pdfPath);
+      if (!await file.exists()) {
+        continue;
+      }
+      try {
+        final stat = await file.stat();
+        if (stat.modified == entry.lastModified &&
+            stat.size == entry.lastSize) {
+          continue;
+        }
+        entry
+          ..lastModified = stat.modified
+          ..lastSize = stat.size;
+        final bytes = await file.readAsBytes();
+        final digest = sha256.convert(bytes).toString();
+        final pages = await loadOrExtractPages(entry.paper, entry.store);
+        final highlights = extractEmbeddedHighlightsFromBytes(
+          bytes,
+          paperId: entry.paper.id,
+          pages: pages,
+        );
+        entry.onSaved(
+          newDigest: digest,
+          newBytes: bytes.length,
+          luminaHighlights: highlights,
+        );
+      } on FileSystemException {
+        // Retry on next resume.
+      }
     }
   }
 
@@ -250,6 +418,7 @@ class LuminaBridge {
       await sub.cancel();
     }
     _watchers.clear();
+    _trackedOpens.clear();
   }
 
   /// Reads embedded `/LuminaData` and standard PDF markup `/Contents` from the
@@ -452,8 +621,13 @@ class LuminaBridge {
     if (pages != null && page >= 1 && page <= pages.length) {
       at = locateQuote(pages[page - 1], quote)?.start;
     }
+    final mappedId =
+        rawId.startsWith(paperbaseExportPrefix) &&
+            rawId.length > paperbaseExportPrefix.length
+        ? rawId.substring(paperbaseExportPrefix.length)
+        : '$luminaHighlightPrefix$rawId';
     return Highlight(
-      id: '$luminaHighlightPrefix$rawId',
+      id: mappedId,
       paperId: paperId,
       page: page,
       quote: quote,
@@ -485,20 +659,46 @@ class LuminaBridge {
     return bestIndex;
   }
 
-  /// Checks for Lumina PDF's `%Lumina-Revision-SHA256 ` trailer marker and
-  /// returns the byte offset where Lumina's active incremental revision starts.
+  /// Locates the start byte offset of Lumina PDF's active incremental revision:
+  /// - Reads `/LuminaBase <offset>` from the newest revision's trailer (after
+  ///   the second-to-last `%%EOF`) when present.
+  /// - If the file had an older `%Lumina-Revision-SHA256` section followed by a
+  ///   newer non-Lumina `%%EOF` (e.g. after Lumina's `removeLumina` stripped
+  ///   marks), returns `bytes.length` so erased revisions never resurrect.
   static int? _findLuminaRevisionBase(Uint8List bytes) {
-    final tailStart = math.max(0, bytes.length - 512);
-    final tail = latin1.decode(bytes.sublist(tailStart), allowInvalid: true);
-    final match = RegExp(r'%Lumina-Revision-SHA256\s+[0-9a-fA-F]{64}')
-        .allMatches(tail)
+    final latin = latin1.decode(bytes, allowInvalid: true);
+    final eofs = RegExp(r'%%EOF').allMatches(latin).toList();
+    final lastRevStart = eofs.length >= 2 ? eofs[eofs.length - 2].end : 0;
+    final newestTail = latin.substring(lastRevStart);
+
+    final baseMatch = RegExp(r'/LuminaBase\s+(\d+)')
+        .allMatches(newestTail)
         .lastOrNull;
-    if (match == null) {
-      return null;
+    if (baseMatch != null) {
+      final parsed = int.tryParse(baseMatch.group(1)!);
+      if (parsed != null && parsed >= 0 && parsed < bytes.length) {
+        return parsed;
+      }
     }
-    // Look backwards for `%%EOF` right before Lumina's revision if present;
-    // otherwise scan whole file and deduplicate by annotation ID.
-    return 0;
+
+    final revMarkers = RegExp(r'%Lumina-Revision-SHA256\s+[0-9a-fA-F]{64}')
+        .allMatches(latin)
+        .toList();
+    if (revMarkers.isNotEmpty) {
+      final lastMarker = revMarkers.last;
+      if (eofs.isNotEmpty && lastMarker.start > eofs.last.start) {
+        return lastRevStart;
+      }
+      final hasNewerEofWithoutLumina =
+          eofs.isNotEmpty &&
+          lastMarker.start < lastRevStart &&
+          !newestTail.contains('/LuminaData');
+      if (hasNewerEofWithoutLumina) {
+        return bytes.length;
+      }
+      return lastMarker.start;
+    }
+    return null;
   }
 
   static int _indexOfBytes(Uint8List haystack, List<int> needle, int from) {
