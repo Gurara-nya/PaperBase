@@ -57,20 +57,34 @@ class OverviewPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return Scaffold(
-      title: '概览',
-      iconActions: [
-        IconButtonData(
-          glyph: AppGlyphs.add,
-          tooltip: '添加论文',
-          onPressed: null,
-          menuItems: () => importMenuItems(context, ref),
+    final tablet = ReadingLayout.hasTabletRail(context);
+    // Constrain the whole page on large monitors. On tablets, let the
+    // board use the width returned by the folding navigation rail.
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: tablet
+              ? double.infinity
+              : 1080 + 2 * context.listInsets.margin,
         ),
-      ],
-      body: LayoutBuilder(
-        builder: (context, constraints) => DashMetricsScope(
-          size: constraints.biggest,
-          child: _FocusedHomeBoard(size: constraints.biggest),
+        child: Scaffold(
+          title: '概览',
+          titleInset: ReadingLayout.pageStart(context),
+          iconActions: [
+            IconButtonData(
+              glyph: AppGlyphs.add,
+              tooltip: '添加论文',
+              onPressed: null,
+              menuItems: () => importMenuItems(context, ref),
+            ),
+          ],
+          body: LayoutBuilder(
+            builder: (context, constraints) => DashMetricsScope(
+              size: constraints.biggest,
+              child: _FocusedHomeBoard(size: constraints.biggest),
+            ),
+          ),
         ),
       ),
     );
@@ -94,10 +108,11 @@ class _FocusedHomeBoard extends StatelessWidget {
     final metrics = DashMetrics.of(context);
     final phone = dashIsPhone(size.width);
     final columns = dashColumnsOf(size.width);
-    final side = phone ? dashPhoneSideOf(size.width) : 20.0;
+    final start = ReadingLayout.pageStart(context);
+    final end = context.listInsets.margin;
     final padding = EdgeInsets.only(
-      top: context.contentTopPadding + 4,
-      bottom: context.bottomInset + 20,
+      top: context.contentTopPadding,
+      bottom: context.bottomInset + end,
     );
     return SingleChildScrollView(
       padding: padding,
@@ -109,7 +124,8 @@ class _FocusedHomeBoard extends StatelessWidget {
         ],
         layout: (width) => _place(
           width,
-          side,
+          start,
+          end,
           metrics,
           phone,
           columns,
@@ -121,7 +137,8 @@ class _FocusedHomeBoard extends StatelessWidget {
 
   static FlowResult _place(
     double width,
-    double side,
+    double start,
+    double end,
     DashMetrics metrics,
     bool phone,
     int columns,
@@ -131,15 +148,10 @@ class _FocusedHomeBoard extends StatelessWidget {
     final rects = <_HomeSlot, Rect>{};
     var top = 0.0;
 
-    final maxBoardWidth = 1080.0;
-    final effectiveSide = width > maxBoardWidth + side * 2
-        ? (width - maxBoardWidth) / 2
-        : side;
-
     void row(double height, List<(_HomeSlot, int)> tiles) {
       final spans = tiles.fold(0, (sum, tile) => sum + tile.$2);
-      final unit = (width - effectiveSide * 2 - gap * (spans - 1)) / spans;
-      var left = effectiveSide;
+      final unit = (width - start - end - gap * (spans - 1)) / spans;
+      var left = start;
       for (final (tile, span) in tiles) {
         final extent = unit * span + gap * (span - 1);
         rects[tile] = Rect.fromLTWH(left, top, extent, height);
@@ -228,8 +240,8 @@ class _HeroSearchCardState extends ConsumerState<_HeroSearchCard> {
             children: [
               Expanded(
                 child: MotionWrap(
-                  spacing: 18,
-                  runSpacing: 4,
+                  spacing: ReadingLayout.section,
+                  runSpacing: ReadingLayout.tight,
                   children: [
                     GestureDetector(
                       key: const ValueKey('library'),

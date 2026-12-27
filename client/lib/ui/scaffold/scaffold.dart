@@ -64,6 +64,9 @@ class Scaffold extends StatefulWidget {
   final Widget body;
   final Color? backgroundColor;
   final String? title;
+
+  /// Override the root title's spacing when it shares a content edge.
+  final double? titleInset;
   final Widget? titleWidget;
   final List<PopupMenuItem> titleMenuItems;
   final bool isLoading;
@@ -113,6 +116,7 @@ class Scaffold extends StatefulWidget {
     required this.body,
     this.backgroundColor,
     this.title,
+    this.titleInset,
     this.titleWidget,
     this.titleMenuItems = const [],
     this.actions,
@@ -812,7 +816,7 @@ class ScaffoldState extends State<Scaffold> with TickerProviderStateMixin {
                   _leadingUnderSearch,
                 ),
           // The leading slot already trails its button by a margin.
-          titleSpacing: leading == null ? null : 0,
+          titleSpacing: leading == null ? widget.titleInset : 0,
           title: underField(
             leading == null || isCompact
                 ? besideField(_buildTitle(compact: compactTitle))

@@ -128,19 +128,27 @@ class _DockLayout {
     required this.cells,
     required this.lenses,
     this.vertical = false,
+    this.lensRadius,
   }) : centers = _centersOf(inset, cells);
 
-  factory _DockLayout.vertical(double span, int count) {
+  factory _DockLayout.vertical(
+    double span,
+    int count,
+    double inset,
+    double? radius,
+  ) {
     final pitch = span / math.max(count, 1);
     return _DockLayout(
       vertical: true,
       inset: 0,
       cells: List.filled(count, pitch),
-      lenses: List.filled(count, math.max(0, pitch - 2)),
+      lenses: List.filled(count, math.max(0, pitch - 2 * inset)),
+      lensRadius: radius,
     );
   }
 
   final bool vertical;
+  final double? lensRadius;
 
   factory _DockLayout.even(double span, int count, double lens) {
     if (count <= 1) {
@@ -291,6 +299,7 @@ class _DockLayout {
   bool operator ==(Object other) =>
       other is _DockLayout &&
       other.vertical == vertical &&
+      other.lensRadius == lensRadius &&
       other.inset == inset &&
       listEquals(other.cells, cells) &&
       listEquals(other.lenses, lenses);
@@ -298,6 +307,7 @@ class _DockLayout {
   @override
   int get hashCode => Object.hash(
     vertical,
+    lensRadius,
     inset,
     Object.hashAll(cells),
     Object.hashAll(lenses),
@@ -1134,6 +1144,8 @@ class FloatingNavigationBar extends StatefulWidget {
     required this.selectedIndex,
     required this.onSelected,
   }) : verticalItemBuilder = null,
+       panelRadius = null,
+       selectionInset = _barPadding,
        allowSlide = true;
 
   /// Equal-height cells within the height supplied by the parent. Turn off
@@ -1145,7 +1157,13 @@ class FloatingNavigationBar extends StatefulWidget {
     required this.onSelected,
     required VerticalDockItemBuilder itemBuilder,
     this.allowSlide = true,
+    this.panelRadius,
+    this.selectionInset = _barPadding,
   }) : verticalItemBuilder = itemBuilder;
+
+  /// A vertical bar can use the same nested corners as nearby panels.
+  final double? panelRadius;
+  final double selectionInset;
 
   final VerticalDockItemBuilder? verticalItemBuilder;
   final bool allowSlide;
@@ -1373,7 +1391,9 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
         !_vertical && Directionality.of(context) == TextDirection.rtl
         ? context.size!.width - localPosition.dx
         : _along(localPosition);
-    final position = _layout.positionOf(distance - _barPadding);
+    final position = _layout.positionOf(
+      distance - (_vertical ? 0 : _barPadding),
+    );
     if (position < 0) {
       return _rubberBand(position, _overdrag);
     }
@@ -1612,7 +1632,10 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
       (height, label) => math.max(height, label.height),
     );
     final glass = LiquidGlassScope.of(context);
-    final radius = _vertical ? 34.0 : null;
+    final radius = _vertical ? widget.panelRadius ?? 34.0 : null;
+    final lensRadius = widget.panelRadius == null
+        ? null
+        : math.max(0.0, widget.panelRadius! - widget.selectionInset);
     final bar = _DockSurface(
       radius: radius,
       glass: glass,
@@ -1635,7 +1658,11 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
             onHover: _handleHover,
             onExit: _handleExit,
             child: Padding(
-              padding: const EdgeInsets.all(_barPadding),
+              // Each vertical row owns its full hit area. Only the painted
+              // selection is inset at its top and bottom.
+              padding: _vertical
+                  ? EdgeInsets.symmetric(horizontal: widget.selectionInset)
+                  : const EdgeInsets.all(_barPadding),
               // Above the LayoutBuilder: rebuilding anything under one relays
               // it out, and that repaint would otherwise reach the whole dock.
               child: _FilledBoundary(
@@ -1645,6 +1672,8 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
                         ? _DockLayout.vertical(
                             constraints.maxHeight,
                             widget.destinations.length,
+                            widget.selectionInset,
+                            lensRadius,
                           )
                         : _dockLayout(constraints.maxWidth, [
                             for (final label in labels) label.width,
@@ -1719,6 +1748,7 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
                           AnimatedBuilder(
                             animation: _motion,
                             builder: (_, _) => _Lens(
+                              radius: lensRadius,
                               rect: lensRect(),
                               lift: _lift.value,
                               glass: glass,
@@ -1728,6 +1758,7 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
                           AnimatedBuilder(
                             animation: _hoverMotion,
                             builder: (_, _) => _HoverHighlight(
+                              radius: lensRadius,
                               vertical: _vertical,
                               start:
                                   layout.centerAt(_hover.value) -
@@ -1739,8 +1770,11 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
                         if (glass && widget.destinations.isNotEmpty)
                           AnimatedBuilder(
                             animation: _motion,
-                            builder: (_, _) =>
-                                _GlassLens(rect: lensRect(), lift: _lift.value),
+                            builder: (_, _) => _GlassLens(
+                              rect: lensRect(),
+                              lift: _lift.value,
+                              radius: lensRadius,
+                            ),
                           ),
                         items(lensed ? _LensPart.outside : _LensPart.both),
                         if (lensed)
@@ -1751,6 +1785,7 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
                                   animation: _motion,
                                   builder: (context, child) => LensContent(
                                     rect: lensRect(),
+                                    radius: lensRadius,
                                     textDirection: Directionality.of(context),
                                     lift: _lift.value,
                                     style: LiquidGlassStyle.lensContent(
@@ -1798,6 +1833,7 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
 /// under it follows the cursor half as far.
 class _HoverHighlight extends StatelessWidget {
   const _HoverHighlight({
+    this.radius,
     required this.vertical,
     required this.start,
     required this.width,
@@ -1805,6 +1841,7 @@ class _HoverHighlight extends StatelessWidget {
   });
 
   final double start;
+  final double? radius;
   final bool vertical;
   final double width;
   final double opacity;
@@ -1826,7 +1863,7 @@ class _HoverHighlight extends StatelessWidget {
       child: DecoratedBox(
         decoration: ShapeDecoration(
           color: context.colorScheme.onSurface.withValues(alpha: alpha),
-          shape: AppShape.full,
+          shape: radius == null ? AppShape.full : AppShape.all(radius!),
         ),
       ),
     );
@@ -1834,7 +1871,13 @@ class _HoverHighlight extends StatelessWidget {
 }
 
 class _Lens extends StatelessWidget {
-  const _Lens({required this.rect, required this.lift, required this.glass});
+  const _Lens({
+    required this.rect,
+    required this.lift,
+    required this.glass,
+    this.radius,
+  });
+  final double? radius;
 
   final Rect rect;
   final double lift;
@@ -1867,7 +1910,7 @@ class _Lens extends StatelessWidget {
                     colorScheme,
                   ).next.colorOf(colorScheme),
                 ),
-          shape: AppShape.full,
+          shape: radius == null ? AppShape.full : AppShape.all(radius!),
         ),
       ),
     );
@@ -1877,7 +1920,8 @@ class _Lens extends StatelessWidget {
 /// The clear lens a lifted selection becomes on glass. The destinations stand
 /// on it, as iOS draws them over its lens, so it bends only the bar.
 class _GlassLens extends StatelessWidget {
-  const _GlassLens({required this.rect, required this.lift});
+  const _GlassLens({required this.rect, required this.lift, this.radius});
+  final double? radius;
 
   final Rect rect;
   final double lift;
@@ -1894,6 +1938,7 @@ class _GlassLens extends StatelessWidget {
       height: rect.height,
       child: IgnorePointer(
         child: LensGlass(
+          radius: radius,
           lift: lift,
           shadow: BoxShadow(
             color: colorScheme.shadow.withValues(alpha: 0.055 * strength),
@@ -2027,9 +2072,15 @@ class _FloatingBarItemState extends State<_FloatingBarItem> {
             color: _focused
                 ? colorScheme.onSurface.withValues(alpha: 0.1)
                 : Colors.transparent,
-            shape: AppShape.full.copyWith(
-              side: _focused ? focusRingSide(colorScheme) : BorderSide.none,
-            ),
+            shape:
+                (widget.slots.lensRadius == null
+                        ? AppShape.full
+                        : AppShape.all(widget.slots.lensRadius!))
+                    .copyWith(
+                      side: _focused
+                          ? focusRingSide(colorScheme)
+                          : BorderSide.none,
+                    ),
           ),
           child: widget.labelOverflows
               ? Tooltip(message: widget.destination.label, child: content)
@@ -2351,7 +2402,11 @@ class _RenderLensTint extends RenderProxyBox {
       return;
     }
     final reach = moved(rest).expandToInclude(bounds).inflate(_labelInset);
-    final lens = AppShape.full.getOuterPath(lensBounds);
+    final lens =
+        (_slots.lensRadius == null
+                ? AppShape.full
+                : AppShape.all(_slots.lensRadius!))
+            .getOuterPath(lensBounds);
     if (outside) {
       _outside.layer = context.pushClipPath(
         needsCompositing,

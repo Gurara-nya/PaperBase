@@ -218,12 +218,13 @@ class _SearchTabState extends ConsumerState<SearchTab> {
               controller: _scroll,
               active: chat,
               maxContentWidth: _columnWidth,
+              contentStart: ReadingLayout.pageStart(context),
               contentMargin: context.listInsets.margin,
               child: PageScroll(
                 controller: _scroll,
                 padding: EdgeInsets.fromLTRB(
-                  context.listInsets.margin,
-                  4,
+                  ReadingLayout.pageStart(context),
+                  ReadingLayout.gap,
                   context.listInsets.margin,
                   chat
                       ? ReadingLayout.small
@@ -446,7 +447,7 @@ class _SearchTabState extends ConsumerState<SearchTab> {
           alignment: Alignment.bottomCenter,
           child: Padding(
             padding: EdgeInsets.fromLTRB(
-              context.listInsets.margin,
+              ReadingLayout.pageStart(context),
               6,
               context.listInsets.margin,
               context.bottomInset + ReadingLayout.gap,

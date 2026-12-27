@@ -12,22 +12,26 @@ class ChipStrip extends StatelessWidget {
   final Widget? leading;
   final List<Widget> children;
 
-  static const height = 52.0;
-  static const _edge = 4.0;
+  static const height = ReadingLayout.gap + ReadingLayout.stripHeight;
+  static const _edge = ReadingLayout.controlInset;
 
   /// The room a chip has from top to bottom.
-  static const inner = height - 2 * _edge;
+  static const inner = ReadingLayout.stripHeight - 2 * _edge;
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.symmetric(horizontal: context.listInsets.margin),
+    padding: EdgeInsetsDirectional.only(
+      top: ReadingLayout.gap,
+      start: ReadingLayout.pageStart(context),
+      end: context.listInsets.margin,
+    ),
     child: Align(
       alignment: AlignmentDirectional.centerStart,
       child: Plate(
-        radius: null,
+        radius: ReadingLayout.cardRadius,
         padding: const EdgeInsets.all(_edge),
         child: Row(
-          mainAxisSize: MainAxisSize.min,
+          mainAxisSize: MainAxisSize.max,
           children: [
             ?leading,
             Flexible(
@@ -112,7 +116,7 @@ class _SideScrollState extends State<_SideScroll> {
   Widget build(BuildContext context) => Listener(
     onPointerSignal: _handleSignal,
     child: ClipRSuperellipse(
-      borderRadius: AppRadius.full,
+      borderRadius: BorderRadius.circular(ReadingLayout.insetRadius),
       child: ShaderMask(
         blendMode: BlendMode.dstIn,
         shaderCallback: _ends,

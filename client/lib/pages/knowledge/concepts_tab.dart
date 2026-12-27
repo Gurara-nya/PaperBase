@@ -66,9 +66,14 @@ class _ConceptsTabState extends ConsumerState<ConceptsTab> {
     ]..sort((a, b) => (counts[b.id] ?? 0).compareTo(counts[a.id] ?? 0));
     final scale = MediaQuery.textScalerOf(context).scale(1);
     return FloatingStrip(
-      height: 44,
+      height: 40 + ReadingLayout.gap,
       strip: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+        padding: EdgeInsets.fromLTRB(
+          ReadingLayout.pageStart(context),
+          ReadingLayout.gap,
+          context.listInsets.margin,
+          0,
+        ),
         child: Plate(
           radius: null,
           padding: EdgeInsets.zero,
@@ -88,17 +93,20 @@ class _ConceptsTabState extends ConsumerState<ConceptsTab> {
               items: shown,
               keyOf: (concept) => concept.id,
               specOf: (width) {
-                const gap = 12.0;
-                final room = width - 40;
+                const gap = ReadingLayout.gap;
+                final room =
+                    width -
+                    ReadingLayout.pageStart(context) -
+                    context.listInsets.margin;
                 return GridSpec(
                   columns: math.max(1, ((room + gap) / (250 + gap)).floor()),
                   itemHeight: 46 + 92 * scale,
                   gap: gap,
                   rowGap: gap,
                   padding: EdgeInsets.fromLTRB(
-                    20,
-                    context.contentTopPadding + 10,
-                    20,
+                    ReadingLayout.pageStart(context),
+                    context.contentTopPadding + ReadingLayout.gap,
+                    context.listInsets.margin,
                     context.bottomInset + 32,
                   ),
                 );

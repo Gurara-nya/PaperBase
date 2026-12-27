@@ -2,8 +2,6 @@
 // (https://github.com/chen08209/FlClash), lib/views/dashboard/layout.dart.
 // Copyright (C) chen08209 and contributors. Licensed under GPL-3.0; see /NOTICE.
 
-import 'dart:math' as math;
-
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart';
 
@@ -14,14 +12,10 @@ const _minDesktopWidth = 640.0;
 const _minFourColumnWidth = 860.0;
 const _minStandardFourColumnWidth = 1040.0;
 const _minStandardHeight = 824.0;
-const _mobileMaxWidth = 560.0;
 
 bool dashIsPhone(double width) => width < _minDesktopWidth;
 
 int dashColumnsOf(double width) => width < _minFourColumnWidth ? 2 : 4;
-
-double dashPhoneSideOf(double width) =>
-    math.max(16, (width - _mobileMaxWidth) / 2);
 
 /// What every dashboard card sizes itself by. FlClash switches between three
 /// fixed sets at its breakpoints; here they are the ends of a scale, so a

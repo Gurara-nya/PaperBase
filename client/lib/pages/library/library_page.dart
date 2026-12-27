@@ -186,6 +186,7 @@ class _LibraryState extends ConsumerState<_Library> {
         ref.read(settingsProvider.notifier).change(edit);
     return Scaffold(
       title: '文库',
+      titleInset: ReadingLayout.pageStart(context),
       searchState: AppBarSearchState(
         query: filter.query.isEmpty ? null : filter.query,
         hintText: '标题、作者、编号、DOI 或笔记',
@@ -355,15 +356,14 @@ class _LibraryState extends ConsumerState<_Library> {
 
   Widget _grid(BuildContext context, List<Paper> papers, bool isList) {
     final textScale = MediaQuery.textScalerOf(context).scale(1);
-    final side = context.listInsets.margin;
     final padding = EdgeInsets.fromLTRB(
-      side,
-      context.contentTopPadding + 4,
-      side,
+      ReadingLayout.pageStart(context),
+      context.contentTopPadding + ReadingLayout.gap,
+      context.listInsets.margin,
       context.bottomInset + 84,
     );
     GridSpec gridOf(double width) {
-      const gap = 14.0;
+      const gap = ReadingLayout.gap;
       final room = width - padding.horizontal;
       final columns = math.max(2, ((room + gap) / (168 + gap)).floor());
       final cell = (room - gap * (columns - 1)) / columns;
@@ -379,7 +379,7 @@ class _LibraryState extends ConsumerState<_Library> {
     GridSpec listOf(double width) => GridSpec(
       columns: 1,
       itemHeight: tileRowHeight(textScale),
-      rowGap: 8,
+      rowGap: ReadingLayout.gap,
       padding: padding,
     );
 

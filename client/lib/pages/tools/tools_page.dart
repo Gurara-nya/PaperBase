@@ -48,7 +48,9 @@ class ToolsPage extends ConsumerWidget {
     Widget value(String text) => _Value(text);
     return Scaffold(
       title: '工具',
+      titleInset: ReadingLayout.pageStart(context),
       body: SectionsView(
+        startInset: ReadingLayout.pageStart(context),
         bottom: 20,
         children: [
           generateSection(

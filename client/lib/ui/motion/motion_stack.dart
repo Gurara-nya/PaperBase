@@ -267,6 +267,7 @@ class _MotionField extends ChangeNotifier {
   double _height = 0;
 
   double get height => math.max(0, _height + _extent.x);
+  bool get isMoving => _ticker.isActive;
 
   void setHeight(double value, {required bool animate}) {
     if (animate) {
@@ -617,6 +618,11 @@ class _MotionGridState<T> extends State<MotionGrid<T>>
             previousSpec.itemHeight != spec.itemHeight ||
             _structure != widget.structure);
     final leap = previousSpec != null && (previousWidth - width).abs() > 96;
+    // A first change of columns must start at the last visible rectangles.
+    // In flight, keep tracking the panel width as the sidebar moves, or the
+    // whole grid would inherit its lateral motion for one frame.
+    final followWidth =
+        !leap && (previousSpec?.columns == spec.columns || _field.isMoving);
     final animate =
         previousSpec != null && !still && (reordered || rearranged || leap);
 
@@ -673,8 +679,7 @@ class _MotionGridState<T> extends State<MotionGrid<T>>
           ..child = child
           ..enter();
         if (animate) {
-          if (previousIndexes[key] case final from? when !leap) {
-            // The width is followed at once, whatever else changes.
+          if (previousIndexes[key] case final from? when followWidth) {
             final old = previousSpec.rectOf(from, width);
             cell.rect = Rect.fromLTWH(
               old.left,

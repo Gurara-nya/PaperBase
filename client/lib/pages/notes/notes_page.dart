@@ -158,6 +158,7 @@ class _NotesPageState extends ConsumerState<NotesPage> {
         (_section == _Section.marks && _onlyBookmarks);
     final scale = MediaQuery.textScalerOf(context).scale(1);
     final margin = context.listInsets.margin;
+    final start = ReadingLayout.pageStart(context);
     final scheme = context.colorScheme;
     final style = AppTextStyle.footnote
         .of(context)
@@ -188,6 +189,7 @@ class _NotesPageState extends ConsumerState<NotesPage> {
         autofocus: true,
         child: Scaffold(
           title: '笔记',
+          titleInset: start,
           primaryAction: IconButtonData(
             glyph: AppGlyphs.compose,
             tooltip: '新建笔记',
@@ -201,13 +203,17 @@ class _NotesPageState extends ConsumerState<NotesPage> {
           ),
           body: Builder(
             builder: (context) => FloatingStrip(
-              height: 100 + (scale - 1) * 18,
+              height:
+                  ReadingLayout.gap +
+                  viewSwitcherHeight +
+                  50 +
+                  (scale - 1) * 18,
               strip: Padding(
-                padding: EdgeInsets.symmetric(horizontal: margin),
+                padding: EdgeInsetsDirectional.only(start: start, end: margin),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const SizedBox(height: 6),
+                    const SizedBox(height: ReadingLayout.gap),
                     ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 440),
                       child: SegmentedControl<_Section>(
@@ -371,7 +377,7 @@ class _NotesPageState extends ConsumerState<NotesPage> {
               body: Builder(
                 builder: (context) {
                   final padding = EdgeInsets.fromLTRB(
-                    margin,
+                    start,
                     context.contentTopPadding + ReadingLayout.tight,
                     margin,
                     context.bottomInset +

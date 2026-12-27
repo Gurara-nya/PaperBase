@@ -47,7 +47,7 @@ class TileFrame extends InheritedWidget {
       listCell != oldWidget.listCell;
 }
 
-const _pad = 10.0;
+const _pad = ReadingLayout.gap;
 const _cornerWidth = 60.0;
 
 /// The part of a grid cell under its cover.
@@ -120,7 +120,10 @@ class _PaperTileState extends ConsumerState<PaperTile> {
         (state) => state.current == paper.id ? state.share : null,
       ),
     );
-    final cover = PaperCover(paper: paper);
+    final cover = PaperCover(
+      paper: paper,
+      radius: ReadingLayout.cardRadius - _pad,
+    );
     final gridText = _GridText(paper: paper);
     final rowHeight = tileRowHeight(textScale);
     final gridCover = Size(
@@ -132,7 +135,7 @@ class _PaperTileState extends ConsumerState<PaperTile> {
       paper: paper,
       room:
           frame.listCell.width -
-          (_pad + listCover.width + 14) -
+          (_pad + listCover.width + ReadingLayout.gap) -
           _pad -
           _cornerWidth -
           6,
@@ -155,7 +158,7 @@ class _PaperTileState extends ConsumerState<PaperTile> {
       final listShare = ((t - 0.4) / 0.6).clamp(0.0, 1.0);
       final gridWidth =
           (t <= 0 ? box.maxWidth : frame.gridCell.width) - _pad * 2;
-      final listLeft = _pad + coverSize.width + 14;
+      final listLeft = _pad + coverSize.width + ReadingLayout.gap;
       final buttons = _pad + 6;
       return Stack(
         clipBehavior: Clip.hardEdge,
@@ -569,6 +572,12 @@ class _ListText extends StatelessWidget {
         // Columns give way one after the other as the row gets narrower, and
         // at once where it is bound to, so the title is never squeezed.
         final width = math.min(box.maxWidth, room);
+        // Reserve the same width for every badge and date. A five-character
+        // status still needs room for its dot and padding at larger scales.
+        final extra = (MediaQuery.textScalerOf(context).scale(12) - 12).clamp(
+          0.0,
+          6.0,
+        );
         Widget column(double from, double size, Widget child) => SpringReveal(
           visible: width >= from,
           axis: Axis.horizontal,
@@ -627,16 +636,16 @@ class _ListText extends StatelessWidget {
               ),
             ),
             column(
-              330,
-              106,
+              330 + extra * 5,
+              106 + extra * 5,
               Align(
                 alignment: AlignmentDirectional.centerEnd,
                 child: StatePill(paper: paper),
               ),
             ),
             column(
-              620,
-              92,
+              620 + extra * 10,
+              92 + extra * 5,
               Text(
                 relativeTime(paper.addedAt),
                 textAlign: TextAlign.end,

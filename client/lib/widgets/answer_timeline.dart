@@ -18,6 +18,7 @@ class AnswerTimeline extends StatefulWidget {
     required this.child,
     this.maxContentWidth = double.infinity,
     this.contentMargin = 16,
+    this.contentStart,
   });
 
   final ScrollController controller;
@@ -25,6 +26,7 @@ class AnswerTimeline extends StatefulWidget {
   final Widget child;
   final double maxContentWidth;
   final double contentMargin;
+  final double? contentStart;
 
   /// A text-selection gesture must not have its content scrolled away.
   static void pause(BuildContext context) =>
@@ -175,7 +177,9 @@ class _AnswerTimelineState extends State<AnswerTimeline> {
       builder: (context, box) {
         final endInset = math.max(
           widget.contentMargin,
-          box.maxWidth - widget.maxContentWidth - widget.contentMargin,
+          box.maxWidth -
+              widget.maxContentWidth -
+              (widget.contentStart ?? widget.contentMargin),
         );
         return Stack(
           fit: StackFit.expand,

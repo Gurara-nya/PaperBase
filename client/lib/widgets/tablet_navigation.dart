@@ -32,56 +32,67 @@ class TabletNavigation extends StatelessWidget {
         builder: (context, value, _) {
           final t = value.clamp(0.0, 1.0);
           final width = lerpDouble(84, 180, t)!;
-          final margin = lerpDouble(6, 8, t)!;
-          final pitch = lerpDouble(66, 52, t)! + 16 * (scale - 1).clamp(0, 0.4);
-          final height = pitch * AppTab.primary.length + 8;
+          final compact = 66 + 16 * (scale - 1).clamp(0, 0.4);
+          final pitch = lerpDouble(compact, ReadingLayout.stripHeight, t)!;
+          final height = pitch * AppTab.primary.length;
           return SizedBox(
             width: width,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SizedBox(
-                  height: 72,
-                  child: _Header(progress: t, onToggle: onToggle),
-                ),
-                Expanded(
-                  child: LayoutBuilder(
-                    builder: (context, box) {
-                      // When the keyboard or split screen shortens the rail,
-                      // a vertical swipe reveals tabs instead of changing one.
-                      final fits = box.maxHeight >= height + 24;
-                      return SingleChildScrollView(
-                        primary: false,
-                        clipBehavior: fits ? Clip.none : Clip.hardEdge,
-                        physics: fits
-                            ? const NeverScrollableScrollPhysics()
-                            : const ClampingScrollPhysics(),
-                        padding: EdgeInsets.fromLTRB(margin, 8, margin, 16),
-                        child: SizedBox(
-                          height: height,
-                          child: FloatingNavigationBar.vertical(
-                            destinations: [
-                              for (final tab in AppTab.primary)
-                                NavigationDockDestination(
-                                  glyph: tab.glyph,
-                                  label: tab.label,
-                                ),
-                            ],
-                            selectedIndex: selected,
-                            onSelected: onSelected,
-                            allowSlide: fits,
-                            itemBuilder: (context, index, color) => _TabletItem(
-                              tab: AppTab.primary[index],
-                              progress: t,
-                              color: color,
+            child: Padding(
+              padding: EdgeInsetsDirectional.only(
+                start: context.listInsets.margin,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(
+                    height: pageToolbarHeight,
+                    child: _Header(progress: t, onToggle: onToggle),
+                  ),
+                  Expanded(
+                    child: LayoutBuilder(
+                      builder: (context, box) {
+                        // When the keyboard or split screen shortens the rail,
+                        // a vertical swipe reveals tabs instead of changing one.
+                        const padding = EdgeInsets.symmetric(
+                          vertical: ReadingLayout.gap,
+                        );
+                        final fits = box.maxHeight >= height + padding.vertical;
+                        return SingleChildScrollView(
+                          primary: false,
+                          clipBehavior: fits ? Clip.none : Clip.hardEdge,
+                          physics: fits
+                              ? const NeverScrollableScrollPhysics()
+                              : const ClampingScrollPhysics(),
+                          padding: padding,
+                          child: SizedBox(
+                            height: height,
+                            child: FloatingNavigationBar.vertical(
+                              panelRadius: ReadingLayout.cardRadius,
+                              selectionInset: ReadingLayout.controlInset,
+                              destinations: [
+                                for (final tab in AppTab.primary)
+                                  NavigationDockDestination(
+                                    glyph: tab.glyph,
+                                    label: tab.label,
+                                  ),
+                              ],
+                              selectedIndex: selected,
+                              onSelected: onSelected,
+                              allowSlide: fits,
+                              itemBuilder: (context, index, color) =>
+                                  _TabletItem(
+                                    tab: AppTab.primary[index],
+                                    progress: t,
+                                    color: color,
+                                  ),
                             ),
                           ),
-                        ),
-                      );
-                    },
+                        );
+                      },
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           );
         },
@@ -109,7 +120,7 @@ class _Header extends StatelessWidget {
           clipBehavior: Clip.hardEdge,
           children: [
             Positioned(
-              left: lerpDouble((width - size) / 2, 13, t),
+              left: lerpDouble((width - size) / 2, 0, t),
               top: (box.maxHeight - size) / 2,
               width: size,
               height: size,
@@ -130,7 +141,7 @@ class _Header extends StatelessWidget {
               ),
             ),
             Positioned(
-              left: 47,
+              left: 34,
               top: 0,
               bottom: 0,
               width: 77,
@@ -152,7 +163,7 @@ class _Header extends StatelessWidget {
               ),
             ),
             Positioned(
-              right: lerpDouble((width - 48) / 2, 4, t),
+              right: lerpDouble((width - 48) / 2, 0, t),
               top: (box.maxHeight - 48) / 2,
               width: 48,
               height: 48,

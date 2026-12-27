@@ -21,6 +21,7 @@ List<Widget> _leading(List<Widget> children, {bool lead = true}) => [
 class SectionsView extends StatelessWidget {
   const SectionsView({
     super.key,
+    this.startInset,
     this.banner,
     required List<Widget> this.children,
     this.bottom = 16,
@@ -31,6 +32,7 @@ class SectionsView extends StatelessWidget {
 
   const SectionsView.builder({
     super.key,
+    this.startInset,
     required int this.itemCount,
     required IndexedWidgetBuilder this.itemBuilder,
     this.bottom = 16,
@@ -40,6 +42,7 @@ class SectionsView extends StatelessWidget {
        shrinkWrap = false;
 
   final Widget? banner;
+  final double? startInset;
   final List<Widget>? children;
   final int? itemCount;
   final IndexedWidgetBuilder? itemBuilder;
@@ -50,7 +53,9 @@ class SectionsView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final padding = context.listInsets.page(
+    final padding = EdgeInsetsDirectional.only(
+      start: startInset ?? context.listInsets.margin,
+      end: context.listInsets.margin,
       top: context.contentTopPadding,
       bottom: bottom + context.bottomInset,
     );

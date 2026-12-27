@@ -126,9 +126,9 @@ class _ClaimsTabState extends ConsumerState<ClaimsTab> {
   Widget _list(BuildContext context, List<Claim> shown) => PageScroll(
     controller: _scroll,
     padding: EdgeInsets.fromLTRB(
-      20,
-      context.contentTopPadding + 10,
-      20,
+      ReadingLayout.pageStart(context),
+      context.contentTopPadding + ReadingLayout.gap,
+      context.listInsets.margin,
       context.bottomInset + 32,
     ),
     child: Align(
@@ -136,7 +136,7 @@ class _ClaimsTabState extends ConsumerState<ClaimsTab> {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 1040),
         child: MotionColumn(
-          gap: 10,
+          gap: ReadingLayout.gap,
           children: [
             if (shown.isEmpty)
               const EmptyNote(

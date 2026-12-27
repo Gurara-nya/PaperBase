@@ -54,13 +54,16 @@ class KnowledgePage extends ConsumerWidget {
           width: 420,
           page: Scaffold(
             title: '知识',
+            titleInset: ReadingLayout.pageStart(context),
             // The insets are those the scaffold gives its body.
             body: Builder(
               builder: (context) => FloatingStrip(
-                height: 60 * MediaQuery.textScalerOf(context).scale(1),
+                height: viewSwitcherHeight + ReadingLayout.gap,
                 strip: Padding(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: context.listInsets.margin,
+                  padding: EdgeInsetsDirectional.only(
+                    start: ReadingLayout.pageStart(context),
+                    top: ReadingLayout.gap,
+                    end: context.listInsets.margin,
                   ),
                   child: Align(
                     alignment: AlignmentDirectional.centerStart,

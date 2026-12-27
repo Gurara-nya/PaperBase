@@ -13,6 +13,7 @@ class LensGlass extends StatelessWidget {
     super.key,
     required this.lift,
     required this.shadow,
+    this.radius,
     this.fill,
     this.dispersion,
   });
@@ -21,6 +22,7 @@ class LensGlass extends StatelessWidget {
 
   /// As at full lift.
   final BoxShadow shadow;
+  final double? radius;
   final Color? fill;
   final double? dispersion;
 
@@ -35,13 +37,14 @@ class LensGlass extends StatelessWidget {
         : DecoratedBox(
             decoration: ShapeDecoration(
               color: fill.withValues(alpha: fill.a * (1 - amount)),
-              shape: AppShape.full,
+              shape: radius == null ? AppShape.full : AppShape.all(radius!),
             ),
           );
     if (amount == 0) {
       return body ?? const SizedBox.shrink();
     }
     return LiquidGlass(
+      borderRadius: radius == null ? null : BorderRadius.circular(radius!),
       style: LiquidGlassStyle.lens(
         context.colorScheme,
       ).copyWith(dispersion: dispersion).scale(amount),
@@ -69,6 +72,7 @@ class LensContent extends StatelessWidget {
     required this.lift,
     required this.style,
     required this.ground,
+    this.radius,
     required this.child,
   });
 
@@ -78,6 +82,7 @@ class LensContent extends StatelessWidget {
   final double lift;
   final LiquidGlassStyle style;
   final Color ground;
+  final double? radius;
   final Widget child;
 
   static bool bendsIn(BuildContext context) =>
@@ -104,7 +109,7 @@ class LensContent extends StatelessWidget {
     return _LensLight(
       light: ultra ? 1 : style.brightness,
       child: ClipPath(
-        clipper: _LensClip(rect, textDirection),
+        clipper: _LensClip(rect, textDirection, radius),
         clipBehavior: bends ? Clip.antiAliasWithSaveLayer : Clip.antiAlias,
         child: Stack(
           clipBehavior: Clip.none,
@@ -118,6 +123,9 @@ class LensContent extends StatelessWidget {
                 width: rect.width,
                 height: rect.height,
                 child: LiquidGlass(
+                  borderRadius: radius == null
+                      ? null
+                      : BorderRadius.circular(radius!),
                   style: style.copyWith(ground: ground).scale(amount),
                 ),
               ),
@@ -138,24 +146,28 @@ class _LensLight extends InheritedWidget {
 }
 
 class _LensClip extends CustomClipper<Path> {
-  const _LensClip(this.rect, this.textDirection);
+  const _LensClip(this.rect, this.textDirection, this.radius);
+  final double? radius;
 
   final Rect rect;
   final TextDirection textDirection;
 
   @override
-  Path getClip(Size size) => AppShape.full.getOuterPath(
-    textDirection == TextDirection.ltr
-        ? rect
-        : Rect.fromLTRB(
-            size.width - rect.right,
-            rect.top,
-            size.width - rect.left,
-            rect.bottom,
-          ),
-  );
+  Path getClip(Size size) =>
+      (radius == null ? AppShape.full : AppShape.all(radius!)).getOuterPath(
+        textDirection == TextDirection.ltr
+            ? rect
+            : Rect.fromLTRB(
+                size.width - rect.right,
+                rect.top,
+                size.width - rect.left,
+                rect.bottom,
+              ),
+      );
 
   @override
   bool shouldReclip(_LensClip oldClipper) =>
-      rect != oldClipper.rect || textDirection != oldClipper.textDirection;
+      radius != oldClipper.radius ||
+      rect != oldClipper.rect ||
+      textDirection != oldClipper.textDirection;
 }
