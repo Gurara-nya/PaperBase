@@ -315,10 +315,10 @@ class _HeroSearchCardState extends ConsumerState<_HeroSearchCard> {
             child: DecoratedBox(
               decoration: ShapeDecoration(
                 color: SurfaceLevel.inset.colorOf(scheme),
-                shape: AppShape.all(16),
+                shape: AppShape.all(ReadingLayout.cardRadius),
               ),
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 4, 6, 4),
+                padding: ReadingLayout.input,
                 child: Row(
                   spacing: 8,
                   children: [
@@ -441,7 +441,7 @@ class _RecentRow extends ConsumerWidget {
 
     return PressSurface(
       fill: Colors.transparent,
-      shape: AppShape.all(14),
+      shape: AppShape.all(ReadingLayout.insetRadius),
       childFills: true,
       onPressed: () => showPaper(context, ref, paper.id),
       child: Padding(

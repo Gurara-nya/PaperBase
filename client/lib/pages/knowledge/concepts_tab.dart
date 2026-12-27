@@ -153,7 +153,7 @@ class _ConceptCard extends ConsumerWidget {
         .copyWith(color: colorScheme.onSurfaceVariant);
     return PressSurface(
       fill: SurfaceLevel.card.colorOf(colorScheme),
-      shape: AppShape.all(20),
+      shape: AppShape.all(ReadingLayout.cardRadius),
       side: BorderSide(
         color: colorScheme.primary.withValues(alpha: focused ? 1 : 0),
         width: 2.5,
@@ -161,7 +161,7 @@ class _ConceptCard extends ConsumerWidget {
       childFills: true,
       onPressed: onPressed,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 13),
+        padding: ReadingLayout.row,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

@@ -201,8 +201,8 @@ class _CallTile extends StatelessWidget {
         .copyWith(color: colorScheme.onSurfaceVariant);
     final tool = AgentTool.byId(call.tool);
     return Block(
-      radius: 18,
-      padding: const EdgeInsets.fromLTRB(16, 12, 14, 12),
+      radius: ReadingLayout.cardRadius,
+      padding: ReadingLayout.row,
       onPressed: () => unawaited(
         showSheet<void>(
           context: context,

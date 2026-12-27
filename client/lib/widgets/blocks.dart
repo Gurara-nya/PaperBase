@@ -174,9 +174,9 @@ class MoreNote extends StatelessWidget {
 class Block extends StatelessWidget {
   const Block({
     super.key,
-    this.padding = const EdgeInsets.all(16),
+    this.padding = ReadingLayout.card,
     this.color,
-    this.radius = 20,
+    this.radius = ReadingLayout.cardRadius,
     this.onPressed,
     required this.child,
   });

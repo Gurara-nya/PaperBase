@@ -1,8 +1,31 @@
 import 'package:flutter/foundation.dart';
 
+import '../data/tex_syntax.dart'
+    show inlineDollarPattern, inlineParenthesisPattern;
 import 'json.dart';
 import 'knowledge.dart';
 import 'paper.dart';
+
+// The first group is a real marker. Match literal runs as a whole before
+// looking inside them, so editing a reference cannot change a code example,
+// equation index, or numbered Markdown link.
+final _memoTokens = RegExp(
+  r'\[(\d{1,6})\](?!\()'
+  r'|^[ \t]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[ \t]*\2[^\n]*|(?![\s\S]))'
+  r'|`[^`\n]*`|\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]'
+  r'|\\begin\{([a-zA-Z]+\*?)\}[\s\S]*?\\end\{\3\}'
+  '|$inlineDollarPattern|$inlineParenthesisPattern',
+  multiLine: true,
+);
+
+Iterable<RegExpMatch> memoReferences(String text) =>
+    _memoTokens.allMatches(text).where((m) => m[1] != null);
+
+String _removeReferences(String text, Set<int> numbers) =>
+    text.replaceAllMapped(
+      _memoTokens,
+      (m) => m[1] != null && numbers.contains(int.parse(m[1]!)) ? '' : m[0]!,
+    );
 
 /// The link and its human-readable snapshot travel together. The original
 /// quote stays readable even if the paper is removed or a PDF is replaced.
@@ -220,12 +243,9 @@ class Memo {
     return first.isNotEmpty ? first : sources.firstOrNull?.title ?? '未命名笔记';
   }
 
-  String get _prose => body
-      .replaceAllMapped(
-        RegExp(r'\[(\d{1,6})\]'),
-        (m) => sources.any((s) => s.number == int.parse(m[1]!)) ? '' : m[0]!,
-      )
-      .trim();
+  String get _prose => sources.isEmpty
+      ? body.trim()
+      : _removeReferences(body, {for (final s in sources) s.number}).trim();
 
   String get excerpt {
     final text = _prose;
@@ -268,10 +288,7 @@ class Memo {
     }
     // Existing bracketed text (e.g. a copied reference) cannot acquire a
     // different meaning just because a new source is inserted later.
-    final reserved = {
-      for (final m in RegExp(r'\[(\d{1,6})\]').allMatches(body))
-        int.parse(m[1]!),
-    };
+    final reserved = {for (final m in memoReferences(body)) int.parse(m[1]!)};
     for (final s in input) {
       final existing = items.where((e) => e.sameLocation(s)).firstOrNull;
       while (reserved.contains(next)) {
@@ -285,7 +302,7 @@ class Memo {
   }
 
   Memo withoutSource(int number) => copyWith(
-    body: body.replaceAll('[$number]', ''),
+    body: _removeReferences(body, {number}),
     sources: [
       for (final s in sources)
         if (s.number != number) s,

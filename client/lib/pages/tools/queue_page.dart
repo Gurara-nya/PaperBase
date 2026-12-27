@@ -235,8 +235,8 @@ class _Idle extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) => SizedBox(
     width: double.infinity,
     child: Block(
-      radius: 24,
-      padding: const EdgeInsets.fromLTRB(18, 10, 10, 10),
+      radius: ReadingLayout.cardRadius,
+      padding: ReadingLayout.row,
       child: ConstrainedBox(
         // As high as the button, which does not always stand here.
         constraints: const BoxConstraints(minHeight: 40),
@@ -288,7 +288,7 @@ class _Current extends ConsumerWidget {
     final colorScheme = context.colorScheme;
     final now = queue.progress?.state;
     return Block(
-      radius: 24,
+      radius: ReadingLayout.cardRadius,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 14,
@@ -372,9 +372,9 @@ class PaperLine extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => Block(
-    radius: 18,
+    radius: isNested ? ReadingLayout.insetRadius : ReadingLayout.cardRadius,
     color: isNested ? SurfaceLevel.block.colorOf(context.colorScheme) : null,
-    padding: const EdgeInsets.fromLTRB(10, 9, 10, 9),
+    padding: ReadingLayout.inset,
     onPressed: () => showPaper(context, ref, paper.id),
     child: Row(
       spacing: 12,

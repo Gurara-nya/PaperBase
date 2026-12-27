@@ -611,8 +611,8 @@ class PendingNoteCard extends ConsumerWidget {
     final colorScheme = context.colorScheme;
     final notifier = ref.read(pendingNotesProvider.notifier);
     return Block(
-      radius: 18,
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      radius: ReadingLayout.cardRadius,
+      padding: ReadingLayout.row,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 10,

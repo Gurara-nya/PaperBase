@@ -339,9 +339,9 @@ class _CollectionRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return DashboardBlock(
-      radius: 16,
+      radius: ReadingLayout.insetRadius,
       padding: EdgeInsets.symmetric(
-        horizontal: 14,
+        horizontal: ReadingLayout.gap,
         vertical:
             6 + Pill.height * MediaQuery.textScalerOf(context).scale(1) / 2,
       ),

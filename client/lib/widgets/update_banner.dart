@@ -21,8 +21,8 @@ class AppUpdateCard extends ConsumerWidget {
     final scheme = context.colorScheme;
 
     return Block(
-      radius: 18,
-      padding: const EdgeInsets.all(16),
+      radius: ReadingLayout.cardRadius,
+      padding: ReadingLayout.card,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 12,

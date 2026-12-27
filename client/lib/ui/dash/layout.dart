@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart';
 
 import '../motion/motion.dart';
+import '../reading_layout.dart';
 
 const _minDesktopWidth = 640.0;
 const _minFourColumnWidth = 860.0;
@@ -58,14 +59,11 @@ class DashMetrics {
     return TextStyle.lerp(desktop, of(phone), this.phone)!;
   }
 
-  EdgeInsets get cardPadding => EdgeInsets.symmetric(
-    horizontal: pick(20, 22, 20),
-    vertical: pick(16, 20, 18),
-  );
+  EdgeInsets get cardPadding => ReadingLayout.card;
 
-  double get cardRadius => pick(32, 32, 34);
-  double get blockRadius => pick(20, 20, 22);
-  double get gap => pick(12, 16, 12);
+  double get cardRadius => ReadingLayout.cardRadius;
+  double get blockRadius => ReadingLayout.insetRadius;
+  double get gap => ReadingLayout.gap;
   double get topRow => pick(176, 208, 212) * scale;
   double get controlRow => pick(56, 64, 64) * scale;
   double get middleRow => pick(152, 176, 168) * scale;

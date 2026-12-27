@@ -41,25 +41,25 @@ class _ClaimCardState extends State<ClaimCard> {
     return DecoratedBox(
       decoration: ShapeDecoration(
         color: SurfaceLevel.card.colorOf(colorScheme),
-        shape: AppShape.all(22),
+        shape: AppShape.all(ReadingLayout.cardRadius),
       ),
       child: ClipRSuperellipse(
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(ReadingLayout.cardRadius),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             PressSurface(
               fill: Colors.transparent,
-              shape: AppShape.all(22),
+              shape: AppShape.all(ReadingLayout.cardRadius),
               childFills: true,
               onPressed: evidence.isEmpty
                   ? null
                   : () => setState(() => _open = !_open),
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(18, 15, 14, 15),
+                padding: ReadingLayout.card,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: 11,
+                  spacing: ReadingLayout.gap,
                   children: [
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,

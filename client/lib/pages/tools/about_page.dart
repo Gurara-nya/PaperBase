@@ -183,8 +183,8 @@ class _LicensesPageState extends State<LicensesPage> {
               return Padding(
                 padding: const EdgeInsets.only(bottom: 6),
                 child: Block(
-                  radius: 16,
-                  padding: const EdgeInsets.fromLTRB(16, 11, 12, 11),
+                  radius: ReadingLayout.cardRadius,
+                  padding: ReadingLayout.row,
                   onPressed: () => unawaited(
                     pushPage<void>(
                       context,

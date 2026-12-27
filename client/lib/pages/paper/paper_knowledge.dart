@@ -86,8 +86,8 @@ class KnowledgeTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colorScheme = context.colorScheme;
     return Block(
-      padding: const EdgeInsets.fromLTRB(14, 13, 14, 12),
-      radius: 18,
+      padding: ReadingLayout.row,
+      radius: ReadingLayout.cardRadius,
       onPressed: () =>
           readPaper(context, ref, item.passage.paperId, passage: item.passage),
       child: Row(
@@ -394,8 +394,8 @@ class _Similar extends ConsumerWidget {
         .of(context)
         .copyWith(color: context.colorScheme.onSurfaceVariant);
     return Block(
-      radius: 18,
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      radius: ReadingLayout.cardRadius,
+      padding: ReadingLayout.row,
       onPressed: () => showPaper(context, ref, paper.id),
       child: Row(
         spacing: 14,

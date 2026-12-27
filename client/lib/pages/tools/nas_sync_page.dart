@@ -167,8 +167,8 @@ class NasSyncPage extends ConsumerWidget {
         banner: Padding(
           padding: const EdgeInsets.only(bottom: 18),
           child: Block(
-            radius: 24,
-            padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
+            radius: ReadingLayout.cardRadius,
+            padding: ReadingLayout.card,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: 10,
@@ -274,8 +274,8 @@ class NasSyncPage extends ConsumerWidget {
           Padding(
             padding: const EdgeInsets.only(bottom: 18),
             child: Block(
-              radius: 22,
-              padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
+              radius: ReadingLayout.cardRadius,
+              padding: ReadingLayout.card,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 spacing: 12,

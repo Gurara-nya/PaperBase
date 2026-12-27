@@ -16,6 +16,7 @@ import '../../widgets/blocks.dart';
 import '../../widgets/marks.dart';
 import '../../widgets/passages.dart';
 import '../../widgets/voice_mic_button.dart';
+import '../notes/memo_actions.dart';
 import '../tools/ai_settings_page.dart' show showAiSetupDialog;
 
 const _starters = ['用了什么方法？', '主要结果是什么？', '有哪些局限？', '数据规模有多大？'];
@@ -85,7 +86,10 @@ class _ReaderChatState extends ConsumerState<ReaderChat> {
                 active: turns.isNotEmpty,
                 child: ListView.builder(
                   controller: _scroll,
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: ReadingLayout.section,
+                    vertical: ReadingLayout.small,
+                  ),
                   itemCount: turns.length,
                   itemBuilder: (context, at) {
                     final turn = turns[at];
@@ -107,24 +111,26 @@ class _ReaderChatState extends ConsumerState<ReaderChat> {
           ),
         ),
         Padding(
-          padding: EdgeInsets.fromLTRB(12, 4, 12, context.bottomInset + 12),
+          padding: EdgeInsets.fromLTRB(
+            ReadingLayout.section,
+            6,
+            ReadingLayout.section,
+            context.bottomInset + ReadingLayout.gap,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             spacing: 8,
             children: [
-              const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 4),
-                child: AiQuickBar(target: AiQuickTarget.qa),
-              ),
+              const AiQuickBar(target: AiQuickTarget.qa),
               FieldPlate(
                 focusNode: _focus,
                 child: DecoratedBox(
                   decoration: ShapeDecoration(
                     color: SurfaceLevel.card.colorOf(colorScheme),
-                    shape: AppShape.all(22),
+                    shape: AppShape.all(ReadingLayout.cardRadius),
                   ),
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 6, 4),
+                    padding: ReadingLayout.input,
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       spacing: 4,
@@ -294,7 +300,7 @@ class _Turn extends ConsumerWidget {
           ),
         ),
         child: Padding(
-          padding: const EdgeInsets.only(top: 14),
+          padding: const EdgeInsets.only(top: ReadingLayout.gap),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: 8,
@@ -304,12 +310,12 @@ class _Turn extends ConsumerWidget {
                 child: Container(
                   margin: const EdgeInsets.only(left: 40),
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 9,
+                    horizontal: ReadingLayout.section,
+                    vertical: ReadingLayout.small,
                   ),
                   decoration: ShapeDecoration(
                     color: colorScheme.primary,
-                    shape: AppShape.all(18),
+                    shape: AppShape.all(ReadingLayout.cardRadius),
                   ),
                   child: SelectionArea(
                     child: Text(
@@ -350,7 +356,7 @@ class _Turn extends ConsumerWidget {
                         children: [
                           Padding(
                             key: const ValueKey('text'),
-                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                            padding: EdgeInsets.zero,
                             child: turn.error.isNotEmpty
                                 ? SelectableText(
                                     turn.error,
@@ -360,6 +366,13 @@ class _Turn extends ConsumerWidget {
                                   )
                                 : AcademicMarkdown(
                                     data: turn.answer,
+                                    onExcerpt: (excerpt) => addAnswerToMemo(
+                                      context,
+                                      ref,
+                                      excerpt,
+                                      question: turn.question,
+                                      paper: paper,
+                                    ),
                                     citations: citations,
                                     knownPapers: knownPapers,
                                     namesPaperInBadge: false,

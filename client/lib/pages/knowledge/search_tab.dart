@@ -21,6 +21,7 @@ import '../../widgets/marks.dart';
 import '../../widgets/passages.dart';
 import '../../widgets/voice_mic_button.dart';
 import '../overview/status_card.dart' show ShareBar;
+import '../notes/memo_actions.dart';
 import '../tools/ai_settings_page.dart' show showAiSetupDialog;
 import 'claim_card.dart';
 
@@ -224,7 +225,9 @@ class _SearchTabState extends ConsumerState<SearchTab> {
                   context.listInsets.margin,
                   4,
                   context.listInsets.margin,
-                  chat ? 14 : context.bottomInset + 32,
+                  chat
+                      ? ReadingLayout.small
+                      : context.bottomInset + ReadingLayout.bottom,
                 ),
                 child: Align(
                   alignment: AlignmentDirectional.topStart,
@@ -381,13 +384,15 @@ class _SearchTabState extends ConsumerState<SearchTab> {
                               ),
                           ],
                         ),
-                        const SizedBox(height: 18),
+                        const SizedBox(height: ReadingLayout.section),
 
                         // Multi-turn Cross-Literature AI Q&A Workspace
                         SpringReveal(
                           visible: qaTurns.isNotEmpty,
                           child: Padding(
-                            padding: const EdgeInsets.only(bottom: 22),
+                            padding: EdgeInsets.only(
+                              bottom: result == null ? 0 : ReadingLayout.gap,
+                            ),
                             child: _KnowledgeQaWorkspace(
                               turns: qaTurns,
                               collections: _collections.toList(),
@@ -444,7 +449,7 @@ class _SearchTabState extends ConsumerState<SearchTab> {
               context.listInsets.margin,
               6,
               context.listInsets.margin,
-              context.bottomInset + 12,
+              context.bottomInset + ReadingLayout.gap,
             ),
             child: Align(
               alignment: AlignmentDirectional.centerStart,
@@ -483,7 +488,7 @@ class _KnowledgeQaWorkspace extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final knownPapers = ref.watch(libraryProvider.select((s) => s.papers));
     return MotionColumn(
-      gap: 14,
+      gap: ReadingLayout.gap,
       children: [
         for (final turn in turns)
           _KnowledgeQaTurnCard(
@@ -552,10 +557,10 @@ class _FollowUpState extends ConsumerState<_FollowUp> {
       child: DecoratedBox(
         decoration: ShapeDecoration(
           color: SurfaceLevel.card.colorOf(scheme),
-          shape: AppShape.all(18),
+          shape: AppShape.all(ReadingLayout.cardRadius),
         ),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 5, 6, 5),
+          padding: ReadingLayout.input,
           child: Row(
             spacing: 8,
             children: [
@@ -601,7 +606,7 @@ class _FollowUpState extends ConsumerState<_FollowUp> {
   }
 }
 
-class _KnowledgeQaTurnCard extends StatefulWidget {
+class _KnowledgeQaTurnCard extends ConsumerStatefulWidget {
   const _KnowledgeQaTurnCard({
     super.key,
     required this.turn,
@@ -616,10 +621,11 @@ class _KnowledgeQaTurnCard extends StatefulWidget {
   final VoidCallback onDelete;
 
   @override
-  State<_KnowledgeQaTurnCard> createState() => _KnowledgeQaTurnCardState();
+  ConsumerState<_KnowledgeQaTurnCard> createState() =>
+      _KnowledgeQaTurnCardState();
 }
 
-class _KnowledgeQaTurnCardState extends State<_KnowledgeQaTurnCard> {
+class _KnowledgeQaTurnCardState extends ConsumerState<_KnowledgeQaTurnCard> {
   bool _showUncited = false;
 
   @override
@@ -650,8 +656,7 @@ class _KnowledgeQaTurnCardState extends State<_KnowledgeQaTurnCard> {
         : turn.citations.skip(4).toList();
 
     return Block(
-      radius: 20,
-      padding: const EdgeInsets.fromLTRB(18, 14, 16, 16),
+      padding: ReadingLayout.card,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 12,
@@ -664,7 +669,7 @@ class _KnowledgeQaTurnCardState extends State<_KnowledgeQaTurnCard> {
               DecoratedBox(
                 decoration: ShapeDecoration(
                   color: scheme.primary.withValues(alpha: 0.12),
-                  shape: AppShape.all(10),
+                  shape: AppShape.all(ReadingLayout.smallRadius),
                 ),
                 child: Padding(
                   padding: const EdgeInsets.all(6),
@@ -781,6 +786,12 @@ class _KnowledgeQaTurnCardState extends State<_KnowledgeQaTurnCard> {
           else
             AcademicMarkdown(
               data: turn.answer,
+              onExcerpt: (excerpt) => addAnswerToMemo(
+                context,
+                ref,
+                excerpt,
+                question: turn.question,
+              ),
               citations: turn.citationMap,
               knownPapers: widget.knownPapers,
               namesPaperInBadge: true,
@@ -978,8 +989,7 @@ class _Idea extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Block(
-    radius: 18,
-    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+    padding: ReadingLayout.row,
     onPressed: onPressed,
     child: Row(
       spacing: 12,
@@ -1175,7 +1185,7 @@ class _AgentText extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = context.colorScheme;
     return Block(
-      padding: const EdgeInsets.fromLTRB(18, 10, 12, 18),
+      padding: ReadingLayout.card,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

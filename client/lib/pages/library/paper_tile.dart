@@ -245,7 +245,7 @@ class _PaperTileState extends ConsumerState<PaperTile> {
         onExit: (_) => setState(() => _hovered = false),
         child: PressSurface(
           fill: SurfaceLevel.card.colorOf(colorScheme),
-          shape: AppShape.all(20),
+          shape: AppShape.all(ReadingLayout.cardRadius),
           side: BorderSide(
             color: colorScheme.primary.withValues(
               alpha: selected || focused ? 1 : 0,

@@ -227,8 +227,8 @@ class _StoragePageState extends ConsumerState<StoragePage> {
           banner: Padding(
             padding: const EdgeInsets.only(bottom: 18),
             child: Block(
-              radius: 24,
-              padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
+              radius: ReadingLayout.cardRadius,
+              padding: ReadingLayout.card,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [

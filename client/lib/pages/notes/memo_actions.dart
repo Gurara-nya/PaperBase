@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/messages.dart';
 import '../../app/routes.dart';
+import '../../data/answer_excerpt.dart';
 import '../../data/importer.dart' show newId;
 import '../../data/memo_tools.dart';
 import '../../model/model.dart';
@@ -102,6 +103,65 @@ Future<void> addToMemo(
   );
 }
 
+/// Keep the selection independent of the rest of the streaming answer and
+/// resolve the destination again after the sheet closes (sync can edit it).
+Future<void> addAnswerToMemo(
+  BuildContext context,
+  WidgetRef ref,
+  AnswerExcerpt excerpt, {
+  required String question,
+  Paper? paper,
+}) async {
+  if (excerpt.isEmpty) return;
+  final withContext = excerpt.sources.isEmpty && paper != null
+      ? AnswerExcerpt([
+          ...excerpt.runs,
+          if (excerpt.runs.last.text.endsWith('\n```'))
+            const ExcerptRun.text('\n\n'),
+          ExcerptRun.reference(MemoSource.paper(paper)),
+        ])
+      : excerpt;
+  final notes = ref.read(notebookProvider).sorted;
+  final chosen = await showSheet<String>(
+    context: context,
+    props: SheetProps(
+      sideMaxWidth: 460,
+      detents: notes.isEmpty ? const [0.60, 1.0] : const [0.84, 1.0],
+    ),
+    builder: (_) => _DestinationSheet(notes: notes, excerpt: withContext),
+  );
+  if (chosen == null || !context.mounted || !ref.context.mounted) return;
+  final current = chosen.isEmpty
+      ? Memo.empty(newId('memo')).copyWith(
+          title: question
+              .trim()
+              .replaceAll(RegExp(r'\s+'), ' ')
+              .characters
+              .take(54)
+              .toString(),
+        )
+      : ref.read(memoProvider(chosen));
+  if (current == null) {
+    showMessage('这条笔记已被移除，未写入摘录', level: BannerLevel.warning);
+    return;
+  }
+  final updated = withContext.appendTo(current);
+  ref.read(notebookProvider.notifier).put(updated);
+  if (chosen.isEmpty) {
+    openMemo(context, updated);
+  } else {
+    showMessage(
+      '已加入「${current.displayTitle}」，点此查看',
+      level: BannerLevel.success,
+      onTap: () {
+        if (!context.mounted || !ref.context.mounted) return;
+        final live = ref.read(memoProvider(chosen));
+        if (live != null) openMemo(context, live);
+      },
+    );
+  }
+}
+
 Future<void> deleteMemo(
   BuildContext context,
   WidgetRef ref,
@@ -161,8 +221,9 @@ List<PopupMenuItem> memoMenu(
 ];
 
 class _DestinationSheet extends StatefulWidget {
-  const _DestinationSheet({required this.notes});
+  const _DestinationSheet({required this.notes, this.excerpt});
   final List<Memo> notes;
+  final AnswerExcerpt? excerpt;
   @override
   State<_DestinationSheet> createState() => _DestinationSheetState();
 }
@@ -186,79 +247,238 @@ class _DestinationSheetState extends State<_DestinationSheet> {
         )
         .toList();
     final scheme = context.colorScheme;
+    final clip = widget.excerpt;
+    final hasNotes = widget.notes.isNotEmpty;
     return Scaffold(
-      title: '加入笔记',
+      title: clip == null ? '加入笔记' : '添加到笔记',
       body: Builder(
-        builder: (context) {
-          final side = context.listInsets.margin;
-          return Padding(
-            padding: EdgeInsets.fromLTRB(
-              side,
-              context.contentTopPadding,
-              side,
-              0,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 10,
-              children: [
-                FilledButton.icon(
-                  onPressed: () => Navigator.of(context).pop(''),
-                  icon: const GlyphIcon(AppGlyphs.compose, size: 18),
-                  label: const Text('新建笔记'),
+        builder: (context) => CustomScrollView(
+          controller: _scroll,
+          slivers: [
+            SliverPadding(
+              padding: context.listInsets.page(
+                top: context.contentTopPadding + ReadingLayout.tight,
+              ),
+              sliver: SliverToBoxAdapter(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: ReadingLayout.gap,
+                  children: [
+                    if (clip != null) _ClipPreview(clip: clip),
+                    FilledButton.icon(
+                      onPressed: () => Navigator.of(context).pop(''),
+                      icon: const GlyphIcon(AppGlyphs.compose, size: 18),
+                      label: const Text('新建笔记'),
+                    ),
+                    if (widget.notes.length > 4)
+                      SearchField(
+                        hintText: '查找已有笔记',
+                        fill: SurfaceLevel.card.colorOf(scheme),
+                        onChanged: (s) =>
+                            setState(() => _query = s.trim().toLowerCase()),
+                      ),
+                    if (hasNotes)
+                      Text('追加到已有笔记', style: context.cardHeaderStyle),
+                    if (hasNotes && matches.isEmpty)
+                      Text(
+                        '没有匹配的笔记',
+                        style: AppTextStyle.footnote
+                            .of(context)
+                            .copyWith(color: scheme.onSurfaceVariant),
+                      ),
+                  ],
                 ),
-                if (widget.notes.length > 4)
-                  SearchField(
-                    hintText: '查找已有笔记',
-                    fill: SurfaceLevel.card.colorOf(scheme),
-                    onChanged: (s) =>
-                        setState(() => _query = s.trim().toLowerCase()),
-                  ),
-                Text('追加到已有笔记', style: context.cardHeaderStyle),
-                Expanded(
-                  child: ListView.separated(
-                    controller: _scroll,
-                    padding: EdgeInsets.only(bottom: context.bottomInset + 18),
-                    itemCount: matches.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 8),
-                    itemBuilder: (context, i) {
-                      final m = matches[i];
-                      return Block(
-                        onPressed: () => Navigator.of(context).pop(m.id),
-                        child: Row(
-                          spacing: 10,
-                          children: [
-                            GlyphIcon(
-                              m.pinned ? AppGlyphs.pin : PaperGlyphs.note,
-                              size: 18,
-                              color: scheme.primary,
+              ),
+            ),
+            SliverPadding(
+              padding: context.listInsets.page(
+                top: ReadingLayout.small,
+                bottom: context.bottomInset + ReadingLayout.bottom,
+              ),
+              sliver: SliverList.separated(
+                itemCount: matches.length,
+                separatorBuilder: (_, _) =>
+                    const SizedBox(height: ReadingLayout.small),
+                itemBuilder: (_, i) {
+                  final m = matches[i];
+                  return Block(
+                    padding: ReadingLayout.row,
+                    onPressed: () => Navigator.of(context).pop(m.id),
+                    child: Row(
+                      spacing: ReadingLayout.gap,
+                      children: [
+                        GlyphIcon(
+                          m.pinned ? AppGlyphs.pin : PaperGlyphs.note,
+                          size: 18,
+                          color: scheme.primary,
+                        ),
+                        Expanded(
+                          child: Text(
+                            m.displayTitle,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTextStyle.subheadline.of(
+                              context,
+                              emphasized: true,
                             ),
-                            Expanded(
-                              child: Text(
-                                m.displayTitle,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: AppTextStyle.subheadline.of(
-                                  context,
-                                  emphasized: true,
-                                ),
+                          ),
+                        ),
+                        GlyphIcon(
+                          AppGlyphs.addCircle,
+                          size: 18,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ClipPreview extends StatefulWidget {
+  const _ClipPreview({required this.clip});
+  final AnswerExcerpt clip;
+  @override
+  State<_ClipPreview> createState() => _ClipPreviewState();
+}
+
+class _ClipPreviewState extends State<_ClipPreview> {
+  bool _expanded = false;
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    final sources = widget.clip.sources;
+    final passages = sources
+        .where((s) => s.page != null && s.quote.isNotEmpty)
+        .length;
+    final docs = sources.map((s) => s.paperId).toSet().length;
+    final muted = AppTextStyle.footnote
+        .of(context)
+        .copyWith(color: scheme.onSurfaceVariant);
+    final text = widget.clip.runs.map((r) => r.text).join().trim();
+    return Block(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: ReadingLayout.gap,
+        children: [
+          Row(
+            spacing: ReadingLayout.small,
+            children: [
+              GlyphIcon(AppGlyphs.sparkle, size: 17, color: scheme.primary),
+              Expanded(
+                child: Text(
+                  'AI 回答摘录',
+                  style: AppTextStyle.footnote
+                      .of(context, emphasized: true)
+                      .copyWith(color: scheme.primary),
+                ),
+              ),
+              if (sources.isEmpty) Text('仅文字', style: muted),
+            ],
+          ),
+          if (text.isNotEmpty)
+            FoldText(
+              text,
+              lines: 3,
+              style: AppTextStyle.callout.of(context).copyWith(height: 1.46),
+            ),
+          if (sources.isNotEmpty) ...[
+            PressSurface(
+              onPressed: () => setState(() => _expanded = !_expanded),
+              shape: AppShape.all(ReadingLayout.insetRadius),
+              fill: SurfaceLevel.inset.colorOf(scheme),
+              childFills: true,
+              child: Padding(
+                padding: ReadingLayout.inset,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      spacing: ReadingLayout.small,
+                      children: [
+                        GlyphIcon(
+                          PaperGlyphs.quote,
+                          size: 16,
+                          color: scheme.primary,
+                        ),
+                        Expanded(
+                          child: Text(
+                            [
+                              '$docs 篇文献',
+                              if (passages > 0) '$passages 段原文',
+                            ].join(' · '),
+                            style: AppTextStyle.footnote.of(
+                              context,
+                              emphasized: true,
+                            ),
+                          ),
+                        ),
+                        SpringBuilder(
+                          value: _expanded ? 1 : 0,
+                          spring: Springs.size,
+                          builder: (_, v, child) => Transform.rotate(
+                            angle: v * 3.14159265,
+                            child: child,
+                          ),
+                          child: GlyphIcon(
+                            AppGlyphs.chevronDown,
+                            size: 14,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                    SpringReveal(
+                      visible: _expanded,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (final s in sources)
+                            Padding(
+                              padding: const EdgeInsets.only(
+                                top: ReadingLayout.gap,
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                spacing: ReadingLayout.tight,
+                                children: [
+                                  Text(
+                                    [
+                                      if (s.page != null) '第 ${s.page} 页',
+                                      s.title,
+                                    ].join(' · '),
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppTextStyle.footnote.of(
+                                      context,
+                                      emphasized: true,
+                                    ),
+                                  ),
+                                  if (s.quote.trim().isNotEmpty)
+                                    Text(
+                                      s.quote,
+                                      maxLines: 3,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: muted,
+                                    ),
+                                ],
                               ),
                             ),
-                            GlyphIcon(
-                              AppGlyphs.addCircle,
-                              size: 18,
-                              color: scheme.onSurfaceVariant,
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
-          );
-        },
+          ],
+        ],
       ),
     );
   }

@@ -372,9 +372,10 @@ class _NotesPageState extends ConsumerState<NotesPage> {
                 builder: (context) {
                   final padding = EdgeInsets.fromLTRB(
                     margin,
-                    context.contentTopPadding + 2,
+                    context.contentTopPadding + ReadingLayout.tight,
                     margin,
-                    context.bottomInset + (_choosing ? 86 : 26),
+                    context.bottomInset +
+                        (_choosing ? 88 : ReadingLayout.bottom),
                   );
                   return Stack(
                     fit: StackFit.expand,
@@ -392,8 +393,8 @@ class _NotesPageState extends ConsumerState<NotesPage> {
                           );
                           return GridSpec(
                             columns: columns,
-                            gap: 12,
-                            rowGap: 12,
+                            gap: ReadingLayout.gap,
+                            rowGap: ReadingLayout.gap,
                             itemHeight: 62 + 126 * scale,
                             padding: padding,
                           );
@@ -604,12 +605,11 @@ class _Welcome extends ConsumerWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 1024),
           child: MotionColumn(
-            gap: 18,
+            gap: ReadingLayout.section,
             children: [
               Block(
                 key: const ValueKey('new'),
-                radius: 24,
-                padding: const EdgeInsets.all(22),
+                padding: ReadingLayout.card,
                 onPressed: write,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -667,7 +667,7 @@ class _Welcome extends ConsumerWidget {
                               library.papers[mark.paperId],
                             ),
                           ),
-                          padding: const EdgeInsets.fromLTRB(16, 14, 8, 14),
+                          padding: ReadingLayout.row,
                           child: Row(
                             spacing: 12,
                             children: [
@@ -880,9 +880,8 @@ class _NoteCard extends ConsumerWidget {
     return MenuRegion(
       menuBuilder: (_) => menu(),
       child: Block(
-        radius: 21,
         onPressed: open,
-        padding: const EdgeInsets.fromLTRB(16, 9, 12, 14),
+        padding: ReadingLayout.row,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

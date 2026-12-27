@@ -251,8 +251,8 @@ class _Column extends ConsumerWidget {
       if (p.tags.isNotEmpty) ('标签', p.tags.join(' · ')),
     ];
     return Block(
-      padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
-      radius: 22,
+      padding: ReadingLayout.row,
+      radius: ReadingLayout.cardRadius,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

@@ -156,10 +156,10 @@ class _AcademicMathState extends State<AcademicMath> {
     return DecoratedBox(
       decoration: ShapeDecoration(
         color: SurfaceLevel.inset.colorOf(scheme).withValues(alpha: 0.60),
-        shape: AppShape.all(16),
+        shape: AppShape.all(ReadingLayout.insetRadius),
       ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 2, 8, 14),
+        padding: const EdgeInsets.fromLTRB(12, 4, 8, 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

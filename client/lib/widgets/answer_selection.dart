@@ -5,7 +5,13 @@ import 'package:flutter/widgets.dart';
 /// paragraphs preserves its line breaks. The framework otherwise concatenates
 /// the text of adjacent render objects without separators.
 class SelectionGroup extends StatefulWidget {
-  const SelectionGroup({super.key, this.separator = '', required this.child});
+  const SelectionGroup({
+    super.key,
+    this.separator = '',
+    this.probe,
+    required this.child,
+  });
+  final SelectionProbe? probe;
   final String separator;
   final Widget child;
   @override
@@ -17,6 +23,7 @@ class _SelectionGroupState extends State<SelectionGroup> {
 
   @override
   void dispose() {
+    widget.probe?._delegate = null;
     _delegate.dispose();
     super.dispose();
   }
@@ -24,7 +31,37 @@ class _SelectionGroupState extends State<SelectionGroup> {
   @override
   Widget build(BuildContext context) {
     _delegate.separator = widget.separator;
+    widget.probe?._delegate = _delegate;
     return SelectionContainer(delegate: _delegate, child: widget.child);
+  }
+}
+
+/// Read the current range on demand, before dismissing a selection. Paragraph
+/// fragments report their offsets in the full paragraph. A formula or a badge
+/// is a separate selectable with a local 0..1 range.
+class SelectionProbe {
+  _JoinedSelection? _delegate;
+  String? get text => _delegate?.getSelectedContent()?.plainText;
+
+  TextRange? range(List<int> widgets) {
+    final delegate = _delegate;
+    if (delegate == null) return null;
+    int? left, right;
+    var index = 0;
+    for (final item in delegate.selectables) {
+      final offset = item is _SourceBox ? widgets.elementAtOrNull(index++) : 0;
+      final r = item.getSelection();
+      if (offset == null || r == null || r.startOffset == r.endOffset) continue;
+      final a = offset + r.startOffset;
+      final b = offset + r.endOffset;
+      final from = a < b ? a : b;
+      final to = a > b ? a : b;
+      if (left == null || left > from) left = from;
+      if (right == null || right < to) right = to;
+    }
+    return left == null || right == null
+        ? null
+        : TextRange(start: left, end: right);
   }
 }
 

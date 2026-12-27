@@ -247,7 +247,7 @@ class _MemoPageState extends ConsumerState<MemoPage> {
                     minWidth: 320,
                     maxShare: 0.46,
                     page: FloatingStrip(
-                      height: 58,
+                      height: 60,
                       strip: Padding(
                         padding: EdgeInsets.symmetric(horizontal: side),
                         child: Align(
@@ -267,9 +267,9 @@ class _MemoPageState extends ConsumerState<MemoPage> {
                         builder: (context) => PageScroll(
                           padding: EdgeInsets.fromLTRB(
                             side,
-                            context.contentTopPadding + 6,
+                            context.contentTopPadding + ReadingLayout.tight,
                             side,
-                            context.bottomInset + 36,
+                            context.bottomInset + ReadingLayout.bottom,
                           ),
                           child: Align(
                             alignment: AlignmentDirectional.topStart,
@@ -279,8 +279,7 @@ class _MemoPageState extends ConsumerState<MemoPage> {
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
                                   Block(
-                                    radius: 24,
-                                    padding: EdgeInsets.all(side),
+                                    padding: ReadingLayout.card,
                                     child: Column(
                                       crossAxisAlignment:
                                           CrossAxisAlignment.stretch,
@@ -332,7 +331,9 @@ class _MemoPageState extends ConsumerState<MemoPage> {
                                   SpringReveal(
                                     visible: !wide && memo.sources.isNotEmpty,
                                     child: Padding(
-                                      padding: const EdgeInsets.only(top: 18),
+                                      padding: const EdgeInsets.only(
+                                        top: ReadingLayout.section,
+                                      ),
                                       child: sources,
                                     ),
                                   ),
@@ -349,7 +350,7 @@ class _MemoPageState extends ConsumerState<MemoPage> {
                               0,
                               0,
                               side,
-                              context.bottomInset + 32,
+                              context.bottomInset + ReadingLayout.bottom,
                             ),
                             child: sources,
                           )
@@ -442,7 +443,7 @@ class _BodyController extends TextEditingController {
     }
     final spans = <InlineSpan>[];
     var from = 0;
-    for (final m in RegExp(r'\[(\d{1,6})\]').allMatches(text)) {
+    for (final m in memoReferences(text)) {
       if (!numbers.contains(int.parse(m[1]!))) continue;
       spans.add(TextSpan(text: text.substring(from, m.start)));
       spans.add(
@@ -615,7 +616,7 @@ class _Preview extends ConsumerWidget {
     final papers = ref.watch(libraryProvider.select((lib) => lib.papers));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 14,
+      spacing: ReadingLayout.gap,
       children: [
         if (memo.title.trim().isNotEmpty)
           SelectableText(
@@ -683,7 +684,7 @@ class _Sources extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SizedBox(
-          height: wide ? 64 : 34,
+          height: wide ? 64 : 36,
           child: Align(
             alignment: AlignmentDirectional.centerStart,
             child: Padding(
@@ -698,14 +699,13 @@ class _Sources extends ConsumerWidget {
           ),
         ),
         MotionColumn(
-          gap: 10,
+          gap: ReadingLayout.gap,
           children: [
             for (final s in memo.sources)
               Block(
                 key: ValueKey(s.number),
                 onPressed: () => openMemoSource(context, ref, s),
-                radius: 18,
-                padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+                padding: ReadingLayout.row,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   spacing: 8,

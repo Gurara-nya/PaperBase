@@ -197,7 +197,7 @@ class _Twins extends ConsumerWidget {
     );
     return Block(
       padding: const EdgeInsets.all(8),
-      radius: 24,
+      radius: ReadingLayout.cardRadius,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 6,

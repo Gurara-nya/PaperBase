@@ -19,6 +19,7 @@ class TextSelectionMenu extends StatefulWidget {
     required this.owner,
     required this.anchors,
     required this.buttonItems,
+    this.afterCopy,
   });
 
   static Widget editableText(BuildContext context, EditableTextState state) {
@@ -82,6 +83,9 @@ class TextSelectionMenu extends StatefulWidget {
   final BuildContext owner;
   final TextSelectionToolbarAnchors anchors;
   final List<ContextMenuButtonItem> buttonItems;
+
+  /// Optional contextual action for a nonempty read-only selection.
+  final ({Glyph glyph, String label, VoidCallback run})? afterCopy;
 
   @override
   State<TextSelectionMenu> createState() => _TextSelectionMenuState();
@@ -189,7 +193,7 @@ class _TextSelectionMenuState extends State<TextSelectionMenu> {
         (item: (glyph: glyph, label: label), run: run);
     return [
       for (final button in widget.buttonItems)
-        if (button.onPressed case final run?)
+        if (button.onPressed case final run?) ...[
           ?switch (button.type) {
             ContextMenuButtonType.cut => action(Glyphs.cut, l.cut, run),
             ContextMenuButtonType.copy => action(Glyphs.copy, l.copy, run),
@@ -203,6 +207,14 @@ class _TextSelectionMenuState extends State<TextSelectionMenu> {
               action(Glyphs.selectAll, l.select, _reselecting(run)),
             _ => null,
           },
+          if (button.type == ContextMenuButtonType.copy &&
+              widget.afterCopy != null)
+            action(
+              widget.afterCopy!.glyph,
+              widget.afterCopy!.label,
+              widget.afterCopy!.run,
+            ),
+        ],
     ];
   }
 

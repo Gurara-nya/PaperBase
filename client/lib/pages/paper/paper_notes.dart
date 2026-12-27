@@ -163,7 +163,7 @@ class _PaperNotesState extends ConsumerState<PaperNotes> {
           ),
           child: _previewNoteMarkdown && paper.note.trim().isNotEmpty
               ? Block(
-                  radius: 18,
+                  radius: ReadingLayout.cardRadius,
                   padding: const EdgeInsets.all(16),
                   child: AcademicMarkdown(
                     data: paper.note,
@@ -282,8 +282,8 @@ class _PaperNotesState extends ConsumerState<PaperNotes> {
                     )
                   : Block(
                       key: const ValueKey('hist-some'),
-                      radius: 18,
-                      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+                      radius: ReadingLayout.cardRadius,
+                      padding: ReadingLayout.row,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         spacing: 10,
@@ -407,8 +407,8 @@ class HighlightTile extends ConsumerWidget {
     return ContextMenuRegion(
       menuBuilder: (_) => menu(),
       child: Block(
-        radius: 18,
-        padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 4, 12),
+        radius: ReadingLayout.cardRadius,
+        padding: ReadingLayout.row,
         onPressed: () => readPaper(
           context,
           ref,
@@ -527,8 +527,8 @@ class _QaRecordTile extends ConsumerWidget {
     return ContextMenuRegion(
       menuBuilder: (_) => menu(),
       child: Block(
-        radius: 18,
-        padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+        radius: ReadingLayout.cardRadius,
+        padding: ReadingLayout.card,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 8,
@@ -558,6 +558,13 @@ class _QaRecordTile extends ConsumerWidget {
             ),
             AcademicMarkdown(
               data: record.answer,
+              onExcerpt: (excerpt) => addAnswerToMemo(
+                context,
+                ref,
+                excerpt,
+                question: record.question,
+                paper: paper,
+              ),
               citations: citations,
               knownPapers: knownPapers,
               namesPaperInBadge: false,

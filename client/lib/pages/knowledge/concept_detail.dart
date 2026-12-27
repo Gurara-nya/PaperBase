@@ -148,8 +148,8 @@ class _Concept extends ConsumerWidget {
                 for (final paper in sources)
                   Block(
                     key: ValueKey(paper.id),
-                    radius: 18,
-                    padding: const EdgeInsets.fromLTRB(10, 10, 14, 10),
+                    radius: ReadingLayout.cardRadius,
+                    padding: ReadingLayout.row,
                     onPressed: () => showPaper(context, ref, paper.id),
                     child: Row(
                       spacing: 12,

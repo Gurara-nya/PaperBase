@@ -1,16 +1,19 @@
 import 'dart:async';
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart' show SelectedContent;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../app/messages.dart';
+import '../data/answer_excerpt.dart';
 import '../data/tex_syntax.dart';
 import '../model/model.dart';
 import '../state/library.dart';
 import '../ui/ui.dart';
 import 'academic_math.dart';
+import 'answer_excerpt_selection.dart';
 import 'answer_selection.dart';
 import 'answer_timeline.dart';
 import 'blocks.dart';
@@ -284,7 +287,7 @@ class _CitationInspectorDialog extends ConsumerWidget {
                 DecoratedBox(
                   decoration: ShapeDecoration(
                     color: SurfaceLevel.page.colorOf(scheme),
-                    shape: AppShape.all(12),
+                    shape: AppShape.all(ReadingLayout.insetRadius),
                   ),
                   child: Padding(
                     padding: const EdgeInsets.all(10),
@@ -338,7 +341,7 @@ class _CitationInspectorDialog extends ConsumerWidget {
                     ),
                   ),
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                    padding: const EdgeInsets.all(ReadingLayout.gap),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       spacing: 6,
@@ -393,6 +396,7 @@ class AcademicMarkdown extends ConsumerStatefulWidget {
     this.knownPapers = const {},
     this.namesPaperInBadge = true,
     this.onTapCitation,
+    this.onExcerpt,
     this.baseStyle,
   });
 
@@ -408,6 +412,7 @@ class AcademicMarkdown extends ConsumerStatefulWidget {
   /// - Jumping directly to the PDF page when inside `ReaderScope` for that paper,
   /// - Opening [showCitationInspectorDialog] otherwise.
   final void Function(AcademicCitation citation)? onTapCitation;
+  final ValueChanged<AnswerExcerpt>? onExcerpt;
   final TextStyle? baseStyle;
 
   @override
@@ -417,6 +422,7 @@ class AcademicMarkdown extends ConsumerStatefulWidget {
 class _AcademicMarkdownState extends ConsumerState<AcademicMarkdown> {
   final List<TapGestureRecognizer> _recognizers = [];
   String? _selectedText;
+  ExcerptCapture? _capture;
 
   @override
   void dispose() {
@@ -481,6 +487,9 @@ class _AcademicMarkdownState extends ConsumerState<AcademicMarkdown> {
         AppTextStyle.callout.of(context).copyWith(height: 1.62);
 
     final interactive = Overlay.maybeOf(context) != null;
+    final capture = _capture = interactive && widget.onExcerpt != null
+        ? ExcerptCapture()
+        : null;
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 10,
@@ -493,24 +502,37 @@ class _AcademicMarkdownState extends ConsumerState<AcademicMarkdown> {
       ],
     );
     if (!interactive) return content;
-    return SelectionArea(
-      onSelectionChanged: (selection) {
-        if ((selection?.plainText ?? '').isNotEmpty) {
-          AnswerTimeline.pause(context);
-          _selectedText ??= widget.data;
-        } else {
-          final held = _selectedText;
-          _selectedText = null;
-          if (held != null && held != widget.data) {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (mounted) setState(() {});
-            });
-            WidgetsBinding.instance.ensureVisualUpdate();
-          }
+    void changed(SelectedContent? selection) {
+      if ((selection?.plainText ?? '').isNotEmpty) {
+        AnswerTimeline.pause(context);
+        _selectedText ??= widget.data;
+      } else {
+        final held = _selectedText;
+        _selectedText = null;
+        if (held != null && held != widget.data) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) setState(() {});
+          });
+          WidgetsBinding.instance.ensureVisualUpdate();
         }
-      },
-      child: SelectionGroup(separator: '\n\n', child: content),
-    );
+      }
+    }
+
+    final child = SelectionGroup(separator: '\n\n', child: content);
+    return capture == null
+        ? SelectionArea(onSelectionChanged: changed, child: child)
+        : AnswerSelection(
+            capture: capture,
+            onChanged: changed,
+            onExcerpt: widget.onExcerpt!,
+            child: child,
+          );
+  }
+
+  Widget _rich(InlineSpan span, {String separator = '\n\n', Object? row}) {
+    final child = Text.rich(span);
+    return _capture?.watch(child, span: span, separator: separator, row: row) ??
+        child;
   }
 
   static TextStyle _monoOf(BuildContext context) => AppTextStyle.footnote
@@ -536,17 +558,17 @@ class _AcademicMarkdownState extends ConsumerState<AcademicMarkdown> {
         };
         return Padding(
           padding: EdgeInsets.only(top: level <= 2 ? 6 : 3),
-          child: Text.rich(_parseInline(context, text, style)),
+          child: _rich(_parseInline(context, text, style)),
         );
 
       case _ParagraphBlock(:final text):
-        return Text.rich(_parseInline(context, text, base));
+        return _rich(_parseInline(context, text, base));
 
       case _QuoteBlock(:final lines):
         return DecoratedBox(
           decoration: BoxDecoration(
             color: SurfaceLevel.inset.colorOf(scheme),
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(ReadingLayout.insetRadius),
             border: Border(
               left: BorderSide(
                 color: scheme.primary.withValues(alpha: 0.65),
@@ -555,8 +577,8 @@ class _AcademicMarkdownState extends ConsumerState<AcademicMarkdown> {
             ),
           ),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-            child: Text.rich(
+            padding: ReadingLayout.denseRow,
+            child: _rich(
               _parseInline(
                 context,
                 lines.join('\n'),
@@ -592,7 +614,10 @@ class _AcademicMarkdownState extends ConsumerState<AcademicMarkdown> {
                       ),
                     ),
                     Expanded(
-                      child: Text.rich(_parseInline(context, item.text, base)),
+                      child: _rich(
+                        _parseInline(context, item.text, base),
+                        separator: '\n',
+                      ),
                     ),
                   ],
                 ),
@@ -602,19 +627,20 @@ class _AcademicMarkdownState extends ConsumerState<AcademicMarkdown> {
 
       case _CodeBlock(:final language, :final code, :final isMath):
         if (isMath) {
-          return AcademicMath(
+          final equation = AcademicMath(
             source: code,
             style: AppTextStyle.headline.of(context),
             display: true,
           );
+          return _capture?.watch(equation) ?? equation;
         }
         return DecoratedBox(
           decoration: ShapeDecoration(
             color: SurfaceLevel.inset.colorOf(scheme),
-            shape: AppShape.all(12),
+            shape: AppShape.all(ReadingLayout.insetRadius),
           ),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 10, 10),
+            padding: ReadingLayout.inset,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: 4,
@@ -641,11 +667,7 @@ class _AcademicMarkdownState extends ConsumerState<AcademicMarkdown> {
                 ),
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
-                  child: Text(
-                    code,
-                    softWrap: false,
-                    style: _monoOf(context).copyWith(fontSize: 12.5),
-                  ),
+                  child: _code(context, code),
                 ),
               ],
             ),
@@ -676,7 +698,7 @@ class _AcademicMarkdownState extends ConsumerState<AcademicMarkdown> {
           child: DecoratedBox(
             decoration: ShapeDecoration(
               color: SurfaceLevel.inset.colorOf(scheme),
-              shape: AppShape.all(12),
+              shape: AppShape.all(ReadingLayout.insetRadius),
             ),
             child: Padding(
               padding: const EdgeInsets.all(6),
@@ -693,15 +715,15 @@ class _AcademicMarkdownState extends ConsumerState<AcademicMarkdown> {
                   if (headers.isNotEmpty)
                     TableRow(
                       children: [
-                        for (final h in headers)
+                        for (final (column, h) in headers.indexed)
                           Padding(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 10,
-                              vertical: 7,
+                              vertical: 6,
                             ),
                             child: ConstrainedBox(
                               constraints: const BoxConstraints(maxWidth: 280),
-                              child: Text.rich(
+                              child: _rich(
                                 _parseInline(
                                   context,
                                   h,
@@ -710,6 +732,7 @@ class _AcademicMarkdownState extends ConsumerState<AcademicMarkdown> {
                                     emphasized: true,
                                   ),
                                 ),
+                                separator: column == 0 ? '\n' : ' | ',
                               ),
                             ),
                           ),
@@ -730,12 +753,14 @@ class _AcademicMarkdownState extends ConsumerState<AcademicMarkdown> {
                             ),
                             child: ConstrainedBox(
                               constraints: const BoxConstraints(maxWidth: 280),
-                              child: Text.rich(
+                              child: _rich(
                                 _parseInline(
                                   context,
                                   c < r.length ? r[c] : '',
                                   AppTextStyle.footnote.of(context),
                                 ),
+                                separator: c == 0 ? '\n' : ' | ',
+                                row: r,
                               ),
                             ),
                           ),
@@ -757,6 +782,15 @@ class _AcademicMarkdownState extends ConsumerState<AcademicMarkdown> {
   }
 
   // ---------------------------------------------------------------------------
+  Widget _code(BuildContext context, String code) {
+    final body = Text(
+      code,
+      softWrap: false,
+      style: _monoOf(context).copyWith(fontSize: 12.5),
+    );
+    return _capture?.watch(body, fenced: true) ?? body;
+  }
+
   // Inline Markdown + Citation Span Parser
   // ---------------------------------------------------------------------------
 
@@ -799,7 +833,7 @@ class _AcademicMarkdownState extends ConsumerState<AcademicMarkdown> {
         );
       } else if (m.group(6) != null) {
         children.add(
-          TextSpan(
+          InlineCodeSpan(
             text: m.group(6),
             style: _monoOf(context).copyWith(
               fontSize: (style.fontSize ?? 14) * 0.9,
@@ -900,74 +934,80 @@ class _AcademicMarkdownState extends ConsumerState<AcademicMarkdown> {
             ? citation.shortBadgeLabel
             : citation.singlePaperBadgeLabel);
 
-    return WidgetSpan(
-      alignment: PlaceholderAlignment.middle,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 2),
-        child: _maybeTooltip(
-          context,
-          message: citation.tooltipText,
-          child: GestureDetector(
-            onTap: () => _handleCitationTap(citation),
-            child: MouseRegion(
-              cursor: SystemMouseCursors.click,
-              child: DecoratedBox(
-                decoration: ShapeDecoration(
-                  color: scheme.primary.withValues(alpha: 0.13),
-                  shape: AppShape.full,
+    final badge = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 2),
+      child: _maybeTooltip(
+        context,
+        message: citation.tooltipText,
+        child: GestureDetector(
+          onTap: () => _handleCitationTap(citation),
+          child: MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: DecoratedBox(
+              decoration: ShapeDecoration(
+                color: scheme.primary.withValues(alpha: 0.13),
+                shape: AppShape.full,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 7,
+                  vertical: 1.5,
                 ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 7,
-                    vertical: 1.5,
-                  ),
-                  child: Text(
-                    label,
-                    style: AppTextStyle.caption2
-                        .of(context, emphasized: true)
-                        .toTabular
-                        .copyWith(color: scheme.primary),
-                  ),
+                child: Text(
+                  label,
+                  style: AppTextStyle.caption2
+                      .of(context, emphasized: true)
+                      .toTabular
+                      .copyWith(color: scheme.primary),
                 ),
               ),
             ),
           ),
         ),
       ),
+    );
+    if (_capture == null) {
+      return WidgetSpan(alignment: PlaceholderAlignment.middle, child: badge);
+    }
+    final passage = citation.passage;
+    return EvidenceSpan(
+      evidence: MemoSource.passage(
+        passage,
+        widget.knownPapers[passage.paperId] ?? citation.paper,
+      ),
+      label: label,
+      badge: badge,
     );
   }
 
   WidgetSpan _buildPaperBadgeSpan(BuildContext context, Paper paper) {
     final scheme = context.colorScheme;
     final year = paper.year != null ? ' (${paper.year})' : '';
-    return WidgetSpan(
-      alignment: PlaceholderAlignment.middle,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 2),
-        child: _maybeTooltip(
-          context,
-          message: '${paper.id} · 《${paper.title}》$year\n点击查看文献详情与深度笔记',
-          child: GestureDetector(
-            onTap: () => _handlePaperIdTap(paper),
-            child: MouseRegion(
-              cursor: SystemMouseCursors.click,
-              child: DecoratedBox(
-                decoration: ShapeDecoration(
-                  color: scheme.primary.withValues(alpha: 0.12),
-                  shape: AppShape.full,
+    final badge = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 2),
+      child: _maybeTooltip(
+        context,
+        message: '${paper.id} · 《${paper.title}》$year\n点击查看文献详情与深度笔记',
+        child: GestureDetector(
+          onTap: () => _handlePaperIdTap(paper),
+          child: MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: DecoratedBox(
+              decoration: ShapeDecoration(
+                color: scheme.primary.withValues(alpha: 0.12),
+                shape: AppShape.full,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 7,
+                  vertical: 1.5,
                 ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 7,
-                    vertical: 1.5,
-                  ),
-                  child: Text(
-                    paper.id,
-                    style: AppTextStyle.caption2
-                        .of(context, emphasized: true)
-                        .toTabular
-                        .copyWith(color: scheme.primary),
-                  ),
+                child: Text(
+                  paper.id,
+                  style: AppTextStyle.caption2
+                      .of(context, emphasized: true)
+                      .toTabular
+                      .copyWith(color: scheme.primary),
                 ),
               ),
             ),
@@ -975,6 +1015,13 @@ class _AcademicMarkdownState extends ConsumerState<AcademicMarkdown> {
         ),
       ),
     );
+    return _capture == null
+        ? WidgetSpan(alignment: PlaceholderAlignment.middle, child: badge)
+        : EvidenceSpan(
+            evidence: MemoSource.paper(paper),
+            label: paper.id,
+            badge: badge,
+          );
   }
 }
 
@@ -1200,7 +1247,7 @@ class AcademicCitationCard extends ConsumerWidget {
       fill: highlighted
           ? scheme.primary.withValues(alpha: 0.06)
           : SurfaceLevel.card.colorOf(scheme),
-      shape: AppShape.all(14),
+      shape: AppShape.all(ReadingLayout.insetRadius),
       childFills: true,
       onPressed: () {
         if (hasPdf && paper != null) {
@@ -1211,7 +1258,7 @@ class AcademicCitationCard extends ConsumerWidget {
       },
       child: DecoratedBox(
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(ReadingLayout.insetRadius),
           border: Border.all(
             color: highlighted
                 ? scheme.primary.withValues(alpha: 0.35)
@@ -1219,7 +1266,7 @@ class AcademicCitationCard extends ConsumerWidget {
           ),
         ),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+          padding: const EdgeInsets.all(ReadingLayout.gap),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: 6,

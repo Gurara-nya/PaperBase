@@ -72,16 +72,16 @@ class PassageTile extends ConsumerWidget {
       ],
       child: PressSurface(
         fill: level.colorOf(colorScheme),
-        shape: AppShape.all(16),
+        shape: AppShape.all(ReadingLayout.insetRadius),
         childFills: true,
         onPressed: paper == null
             ? null
             : () => readPaper(context, ref, paper.id, passage: passage),
         child: Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(12, 12, 14, 11),
+          padding: ReadingLayout.inset,
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 11,
+            spacing: ReadingLayout.gap,
             children: [
               if (colors != null)
                 Tooltip(

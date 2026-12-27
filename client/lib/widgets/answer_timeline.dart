@@ -261,7 +261,7 @@ class _AnswerDetailsState extends State<AnswerDetails> {
             setState(() => _expanded = !_expanded);
           },
           fill: Colors.transparent,
-          shape: AppShape.all(12),
+          shape: AppShape.all(ReadingLayout.insetRadius),
           childFills: true,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),

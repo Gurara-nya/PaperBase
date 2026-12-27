@@ -269,8 +269,7 @@ class _SourceChoice extends StatelessWidget {
     final s = choice.source;
     final scheme = context.colorScheme;
     return Block(
-      radius: 16,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      padding: ReadingLayout.row,
       onPressed: () => Navigator.of(context).pop(s),
       child: Row(
         spacing: 12,

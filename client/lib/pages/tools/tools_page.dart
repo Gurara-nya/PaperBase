@@ -281,7 +281,7 @@ class PageNote extends StatelessWidget {
     return DecoratedBox(
       decoration: ShapeDecoration(
         color: SurfaceLevel.card.colorOf(context.colorScheme),
-        shape: AppShape.all(18),
+        shape: AppShape.all(ReadingLayout.cardRadius),
       ),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(14, 11, 16, 11),
