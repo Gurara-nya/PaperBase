@@ -51,6 +51,7 @@ class KnowledgePage extends ConsumerWidget {
 
         return SplitPane(
           open: wide && browses && exists,
+          onSystemBack: () => show(null),
           width: 420,
           page: Scaffold(
             title: '知识',

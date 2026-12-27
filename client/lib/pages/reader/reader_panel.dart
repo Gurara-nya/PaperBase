@@ -30,7 +30,7 @@ class ReaderPanel extends StatelessWidget {
     required this.reader,
     required this.tab,
     required this.onTab,
-    required this.draft,
+    required this.question,
     this.translateDraft = '',
     this.translatePage,
   });
@@ -39,7 +39,7 @@ class ReaderPanel extends StatelessWidget {
   final ReaderController reader;
   final ReaderTab tab;
   final ValueChanged<ReaderTab> onTab;
-  final String draft;
+  final TextEditingController question;
   final String translateDraft;
   final int? translatePage;
 
@@ -95,7 +95,7 @@ class ReaderPanel extends StatelessWidget {
                         ),
                 ),
               ),
-              ReaderTab.chat => ReaderChat(paper: paper, draft: draft),
+              ReaderTab.chat => ReaderChat(paper: paper, controller: question),
               ReaderTab.translate => ReaderTranslate(
                 paper: paper,
                 draft: translateDraft,

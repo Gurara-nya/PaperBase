@@ -25,7 +25,7 @@ String formatPagesText(List<String> pages) {
 
 /// Splits `index/text/<id>.txt` back into 0-indexed page strings (page 1 first).
 List<String> parsePagesText(String raw) {
-  final marker = RegExp(r'^=== 第 \d+ 页 ===\r?$', multiLine: true);
+  final marker = RegExp(r'^=== 第 (\d+) 页 ===\r?$', multiLine: true);
   final matches = marker.allMatches(raw).toList();
   if (matches.isEmpty) {
     return raw.trim().isEmpty ? const [] : [raw];
@@ -39,6 +39,14 @@ List<String> parsePagesText(String raw) {
       slice = slice.substring(2);
     } else if (slice.startsWith('\n')) {
       slice = slice.substring(1);
+    }
+    // NAS snapshots can omit pages without text. Preserve physical page numbers.
+    final number = int.tryParse(matches[i].group(1)!);
+    if (number == null || number <= pages.length || number > 100000) {
+      return const [];
+    }
+    while (pages.length < number - 1) {
+      pages.add('');
     }
     pages.add(slice.trimRight());
   }
@@ -60,7 +68,7 @@ Future<List<String>?> loadOrExtractPages(
   if (!forceExtract && await cache.exists()) {
     try {
       final pages = parsePagesText(await cache.readAsString());
-      if (pages.isNotEmpty) {
+      if (pages.any((page) => page.trim().isNotEmpty)) {
         return pages;
       }
     } on FileSystemException {

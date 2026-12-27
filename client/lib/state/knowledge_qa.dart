@@ -7,6 +7,8 @@ import '../data/backend.dart';
 import '../data/importer.dart' show newId;
 import '../data/local_backend.dart';
 import '../data/openai_service.dart';
+import '../data/paper_reading.dart';
+import '../data/reading_answer.dart';
 import '../model/model.dart';
 import '../widgets/academic_markdown.dart';
 import 'ai_state.dart';
@@ -62,7 +64,7 @@ class KnowledgeQaTurn {
 /// Persistent in-memory multi-turn Cross-Literature AI Q&A session for the
 /// Knowledge Page (`知识 -> 问答与查证`).
 class KnowledgeQaNotifier extends Notifier<List<KnowledgeQaTurn>> {
-  StreamSubscription<String>? _sub;
+  StreamSubscription<ReadingAnswer>? _sub;
   Completer<void>? _pending;
   int _gen = 0;
 
@@ -110,7 +112,10 @@ class KnowledgeQaNotifier extends Notifier<List<KnowledgeQaTurn>> {
     if (state.isNotEmpty && state.last.id == id && !state.last.done) {
       stopStreaming();
     }
-    state = [for (final t in state) if (t.id != id) t];
+    state = [
+      for (final t in state)
+        if (t.id != id) t,
+    ];
   }
 
   Future<void> regenerateTurn(
@@ -124,7 +129,10 @@ class KnowledgeQaNotifier extends Notifier<List<KnowledgeQaTurn>> {
     }
     final question = state[idx].question;
     stopStreaming();
-    state = [for (var i = 0; i < state.length; i++) if (i != idx) state[i]];
+    state = [
+      for (var i = 0; i < state.length; i++)
+        if (i != idx) state[i],
+    ];
     await ask(question, collections: collections, kinds: kinds);
   }
 
@@ -168,7 +176,9 @@ class KnowledgeQaNotifier extends Notifier<List<KnowledgeQaTurn>> {
         if (t.done && t.error.isEmpty && t.answer.trim().isNotEmpty)
           (question: t.question, answer: t.answer),
     ];
-    final lastPriorQuestion = priorTurns.isEmpty ? '' : priorTurns.last.question;
+    final lastPriorQuestion = priorTurns.isEmpty
+        ? ''
+        : priorTurns.last.question;
     final lastPriorCitations = <AcademicCitation>[
       for (final t in state.reversed)
         if (t.done && t.citations.isNotEmpty) ...t.citations,
@@ -193,92 +203,174 @@ class KnowledgeQaNotifier extends Notifier<List<KnowledgeQaTurn>> {
     }
 
     try {
-      final citations = await _collectCrossPaperEvidence(
-        question: question,
-        collections: collections,
-        kinds: kinds,
-        precomputed: precomputedSearch,
-        priorQuestion: lastPriorQuestion,
-        priorCitations: lastPriorCitations,
-      );
-      if (!ref.mounted || gen != _gen) {
-        return;
-      }
-
-      if (citations.isEmpty) {
-        updateTurn(
-          (t) => t.copyWith(
-            done: true,
-            answer: '在当前选定的文献范围与筛选条件下，库内未检索到直接相关的原文证据。请尝试放宽合集/类型筛选或换用更核心的物理术语检索。',
-          ),
-        );
-        return;
-      }
-
-      updateTurn((t) => t.copyWith(citations: citations));
-
-      final messages = PaperQaPrompt.buildLibraryMessages(
-        question: question,
-        priorTurns: priorTurns,
-        hits: [
-          for (final c in citations)
-            (
-              index: c.index,
-              paper: c.paper,
-              passage: c.passage,
-              summary: c.summary,
-            ),
-        ],
-      );
-
-      final buf = StringBuffer();
-      final completer = _pending = Completer<void>();
-      _sub = ref
-          .read(openAiServiceProvider)
-          .streamChat(
-            endpoint: endpoint,
-            thinkingLevel: settings.qaThinkingLevel,
-            messages: messages,
+      final backend = ref.read(backendProvider);
+      final library = ref.read(libraryProvider);
+      final eligible = library.papers.values
+          .where(
+            (p) =>
+                p.kind != PaperKind.manuscript &&
+                (collections.isEmpty ||
+                    p.collections.any(collections.contains)),
           )
-          .listen(
-            (delta) {
-              if (gen != _gen || !ref.mounted) {
-                return;
-              }
-              buf.write(delta);
-              updateTurn((t) => t.copyWith(answer: buf.toString()));
-            },
-            onError: (Object err) {
-              _sub = null;
-              updateTurn(
-                (t) => t.copyWith(
-                  done: true,
-                  error: '$err',
-                ),
-              );
-              if (!completer.isCompleted) {
-                completer.complete();
-              }
-            },
-            onDone: () {
-              _sub = null;
-              updateTurn(
-                (t) => t.copyWith(
-                  answer: buf.toString().trim(),
-                  done: true,
-                ),
-              );
-              if (!completer.isCompleted) {
-                completer.complete();
-              }
-            },
-            cancelOnError: true,
+          .toList();
+      final named = _mentionedPapers(question, eligible);
+      if (named.isEmpty &&
+          RegExp(
+            '这篇|该文|此文|这两篇|上文|刚才|上述|前面提到|继续解释|this paper|these papers',
+            caseSensitive: false,
+          ).hasMatch(question)) {
+        named.addAll(_mentionedPapers(lastPriorQuestion, eligible));
+      }
+      final scope = (named.isEmpty ? eligible : named).map((p) => p.id).toSet();
+      final service = ref.read(openAiServiceProvider);
+      final docs = <PaperReading>[];
+      // An explicitly scoped comparison may read the named documents. Never
+      // silently send the full library or bypass collection/kind filters.
+      if (backend is LocalBackend &&
+          kinds.isEmpty &&
+          named.isNotEmpty &&
+          named.length <= 3) {
+        final nas = settings.nasEnabled && settings.hasNasEndpoint
+            ? ref.read(nasHttpClientProvider)
+            : null;
+        final loaded = await Future.wait([
+          for (final paper in named) PaperReading.load(paper, backend, nas),
+        ]);
+        if (!ref.mounted || gen != _gen) return;
+        if (loaded.every((d) => d != null)) docs.addAll(loaded.nonNulls);
+      }
+      late final Stream<ReadingAnswer> stream;
+      if (docs.isNotEmpty) {
+        stream = streamReadingAnswer(
+          documents: docs,
+          question: question,
+          priorTurns: priorTurns,
+          service: service,
+          endpoint: endpoint,
+          thinkingLevel: settings.qaThinkingLevel,
+          related: lastPriorCitations.take(8).map((c) => c.passage),
+        );
+      } else {
+        final citations = await _collectCrossPaperEvidence(
+          question: question,
+          collections: collections,
+          kinds: kinds,
+          precomputed: precomputedSearch,
+          priorQuestion: lastPriorQuestion,
+          priorCitations: lastPriorCitations,
+          allowedPapers: scope,
+        );
+        if (!ref.mounted || gen != _gen) {
+          return;
+        }
+
+        if (citations.isEmpty) {
+          updateTurn(
+            (t) => t.copyWith(
+              done: true,
+              answer:
+                  '在当前选定的文献范围与筛选条件下，库内未检索到直接相关的原文证据。请尝试放宽合集/类型筛选或换用更核心的物理术语检索。',
+            ),
           );
+          return;
+        }
+
+        updateTurn((t) => t.copyWith(citations: citations));
+
+        final messages = PaperQaPrompt.buildLibraryMessages(
+          question: question,
+          priorTurns: priorTurns,
+          hits: [
+            for (final c in citations)
+              (
+                index: c.index,
+                paper: c.paper,
+                passage: c.passage,
+                summary: c.summary,
+              ),
+          ],
+        );
+
+        final buffer = StringBuffer();
+        stream = service
+            .streamChat(
+              endpoint: endpoint,
+              thinkingLevel: settings.qaThinkingLevel,
+              messages: messages,
+            )
+            .map((delta) {
+              buffer.write(delta);
+              return (
+                text: buffer.toString(),
+                passages: const <Passage>[],
+                coverage: '',
+              );
+            });
+      }
+      final completer = _pending = Completer<void>();
+      _sub = stream.listen(
+        (update) {
+          updateTurn(
+            (turn) => turn.copyWith(
+              answer: update.text,
+              modelLabel: update.coverage.isEmpty
+                  ? null
+                  : '$modelBadge · ${update.coverage}',
+              citations: docs.isEmpty
+                  ? null
+                  : [
+                      for (final (i, p) in update.passages.indexed)
+                        AcademicCitation(
+                          index: i + 1,
+                          passage: p,
+                          paper: library.papers[p.paperId],
+                        ),
+                    ],
+            ),
+          );
+        },
+        onError: (Object err) {
+          _sub = null;
+          updateTurn((t) => t.copyWith(done: true, error: '$err'));
+          if (!completer.isCompleted) {
+            completer.complete();
+          }
+        },
+        onDone: () {
+          _sub = null;
+          updateTurn((t) => t.copyWith(answer: t.answer.trim(), done: true));
+          if (!completer.isCompleted) {
+            completer.complete();
+          }
+        },
+        cancelOnError: true,
+      );
       await completer.future;
       if (identical(_pending, completer)) _pending = null;
     } on Object catch (e) {
       updateTurn((t) => t.copyWith(done: true, error: '$e'));
     }
+  }
+
+  static List<Paper> _mentionedPapers(String question, List<Paper> papers) {
+    final lower = question.toLowerCase();
+    final ids = RegExp(r'[a-z0-9_]+(?:-[a-z0-9_]+)*')
+        .allMatches(lower)
+        .map((m) => m[0]!)
+        .toSet();
+    return [
+      for (final p in papers)
+        if (!p.demo &&
+            (lower.contains('[${p.id.toLowerCase()}]') ||
+                (p.id.length >= 2 &&
+                    RegExp(r'[a-zA-Z]').hasMatch(p.id) &&
+                    RegExp(r'\d').hasMatch(p.id) &&
+                    ids.contains(p.id.toLowerCase())) ||
+                (p.doi.length >= 8 && lower.contains(p.doi.toLowerCase())) ||
+                (p.title.length >= 10 &&
+                    lower.contains(p.title.toLowerCase()))))
+          p,
+    ];
   }
 
   /// Collects up to 12 diverse, verbatim-grounded cross-paper citations from:
@@ -289,6 +381,7 @@ class KnowledgeQaNotifier extends Notifier<List<KnowledgeQaTurn>> {
     required List<String> collections,
     required Set<KnowledgeKind> kinds,
     SearchResult? precomputed,
+    required Set<String> allowedPapers,
     String priorQuestion = '',
     List<AcademicCitation> priorCitations = const [],
   }) async {
@@ -297,32 +390,21 @@ class KnowledgeQaNotifier extends Notifier<List<KnowledgeQaTurn>> {
     final papers = library.papers;
     final settings = ref.read(settingsProvider);
 
-    final workIds = {
-      for (final p in papers.values)
-        if (p.kind != PaperKind.manuscript) p.id,
-    };
-    final allowedPapers = collections.isEmpty
-        ? workIds
-        : {
-            for (final p in papers.values)
-              if (p.kind != PaperKind.manuscript &&
-                  p.collections.any(collections.contains))
-                p.id,
-          };
-
     final kb = ref.read(backendProvider).knowledge.within(allowedPapers);
 
     final searchRes =
         precomputed ??
-        await ref.read(backendProvider).search(
-          SearchQuery(
-            text: question,
-            mode: settings.searchMode,
-            collections: collections,
-            kinds: kinds,
-          ),
-          kb,
-        );
+        await ref
+            .read(backendProvider)
+            .search(
+              SearchQuery(
+                text: question,
+                mode: settings.searchMode,
+                collections: collections,
+                kinds: kinds,
+              ),
+              kb,
+            );
 
     final seen = <(String, int, String)>{};
     final collected = <({Paper? paper, Passage passage, String summary})>[];
@@ -339,11 +421,7 @@ class KnowledgeQaNotifier extends Notifier<List<KnowledgeQaTurn>> {
       if (q.isEmpty) {
         return;
       }
-      final sig = (
-        p.paperId,
-        p.page,
-        q.length > 44 ? q.substring(0, 44) : q,
-      );
+      final sig = (p.paperId, p.page, q.length > 44 ? q.substring(0, 44) : q);
       if (seen.add(sig)) {
         collected.add((
           paper: papers[p.paperId],
@@ -371,15 +449,17 @@ class KnowledgeQaNotifier extends Notifier<List<KnowledgeQaTurn>> {
     // 2b. Multi-turn follow-up continuity: blend combined topic search & carry
     //     forward prior cited sources when the user asks a short follow-up!
     if (priorQuestion.trim().isNotEmpty && collected.length < 8) {
-      final combinedRes = await ref.read(backendProvider).search(
-        SearchQuery(
-          text: '$priorQuestion $question',
-          mode: settings.searchMode,
-          collections: collections,
-          kinds: kinds,
-        ),
-        kb,
-      );
+      final combinedRes = await ref
+          .read(backendProvider)
+          .search(
+            SearchQuery(
+              text: '$priorQuestion $question',
+              mode: settings.searchMode,
+              collections: collections,
+              kinds: kinds,
+            ),
+            kb,
+          );
       for (final hit in combinedRes.hits) {
         addCandidate(hit.item.passage, hit.item.text);
       }
@@ -398,7 +478,7 @@ class KnowledgeQaNotifier extends Notifier<List<KnowledgeQaTurn>> {
         final remote = await ref
             .read(nasHttpClientProvider)
             .searchFtsPassages(question, limit: 8);
-        remoteSearched = true;
+        remoteSearched = remote.any((p) => allowedPapers.contains(p.paperId));
         for (final p in remote) {
           if (!(papers[p.paperId]?.demo ?? false)) {
             addCandidate(p, '');

@@ -173,3 +173,34 @@ String mathForDisplay(String original) {
   );
   return text.trim();
 }
+
+/// Expands the same citation syntax in generated answers, excerpts and the reader.
+List<int> expandNumberSpec(String spec, {int maxIndex = 64}) {
+  final result = <int>[];
+  for (final part in spec.split(RegExp(r'[,，、]'))) {
+    final trimmed = part.trim();
+    if (trimmed.isEmpty) {
+      continue;
+    }
+    final rangeMatch = RegExp(r'^(\d{1,6})\s*[\-–—~]\s*(\d{1,6})$')
+        .firstMatch(trimmed);
+    if (rangeMatch != null) {
+      final start = int.parse(rangeMatch.group(1)!);
+      final end = int.parse(rangeMatch.group(2)!);
+      if (start >= 1 &&
+          end >= start &&
+          end <= maxIndex &&
+          (end - start) <= 12) {
+        for (var i = start; i <= end; i++) {
+          result.add(i);
+        }
+      }
+    } else {
+      final v = int.tryParse(trimmed);
+      if (v != null && v >= 1 && v <= maxIndex) {
+        result.add(v);
+      }
+    }
+  }
+  return result;
+}

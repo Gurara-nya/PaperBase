@@ -42,7 +42,8 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
   late final int _initialPage;
   late final double _initialSpot;
   var _tab = ReaderTab.knowledge;
-  var _draft = '';
+  final _question = TextEditingController();
+  bool _panelDismissed = false;
   var _translateDraft = '';
   int? _translatePage;
   var _wide = true;
@@ -70,6 +71,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
 
   @override
   void dispose() {
+    _question.dispose();
     _reader.dispose();
     super.dispose();
   }
@@ -90,7 +92,10 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
   }) {
     setState(() {
       _tab = tab;
-      _draft = draft ?? _draft;
+      _panelDismissed = false;
+      if (draft != null && draft.isNotEmpty) {
+        _question.text = '“$draft”这句话是什么意思？';
+      }
       if (translateDraft != null) {
         _translateDraft = translateDraft;
         _translatePage = translatePage;
@@ -104,7 +109,9 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
   }
 
   void _togglePanel() {
-    if (_wide) {
+    if (_wide && _panelDismissed) {
+      setState(() => _panelDismissed = false);
+    } else if (_wide) {
       ref
           .read(settingsProvider.notifier)
           .change((state) => state.copyWith(readerPanel: !state.readerPanel));
@@ -141,7 +148,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
                               setState(() => _tab = tab);
                               rebuild(() {});
                             },
-                            draft: _draft,
+                            question: _question,
                             translateDraft: _translateDraft,
                             translatePage: _translatePage,
                           );
@@ -250,8 +257,11 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
           child: LayoutBuilder(
             builder: (context, constraints) {
               _wide = constraints.maxWidth >= _panelWidth;
+              final visible =
+                  _wide && panel && paper != null && !_panelDismissed;
               return SplitPane(
-                open: _wide && panel && paper != null,
+                open: visible,
+                onSystemBack: () => setState(() => _panelDismissed = true),
                 width: 400,
                 maxShare: 0.5,
                 page: _pages(
@@ -260,7 +270,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
                   waitingHead,
                   missing,
                   tint,
-                  panel && _wide,
+                  visible,
                 ),
                 pane: paper == null
                     ? null
@@ -269,7 +279,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
                         reader: _reader,
                         tab: _tab,
                         onTab: (tab) => setState(() => _tab = tab),
-                        draft: _draft,
+                        question: _question,
                         translateDraft: _translateDraft,
                         translatePage: _translatePage,
                       ),

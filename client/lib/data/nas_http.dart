@@ -606,6 +606,10 @@ class NasHttpClient {
         '/api/v1/papers/$encodedId/text',
         timeout: const Duration(seconds: 30),
       );
+      final id = res.str('paper_id', res.str('paperId', paperId));
+      if (id != paperId) {
+        throw const NasApiException('返回的正文与当前文献不匹配');
+      }
       final txt = res.str('text');
       return txt.isEmpty ? null : txt;
     } on NasApiException catch (e) {

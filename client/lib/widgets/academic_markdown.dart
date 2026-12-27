@@ -83,47 +83,17 @@ class AcademicCitation {
 /// `[1][2]`) that appear in [markdown].
 Set<int> extractCitedIndices(String markdown, {int maxIndex = 64}) {
   final out = <int>{};
-  final bracketRe = RegExp(r'\[(\d{1,2}(?:\s*[,，、\-–—~]\s*\d{1,2})*)\]');
+  final bracketRe = RegExp(r'\[(\d{1,4}(?:\s*[,，、\-–—~]\s*\d{1,4})*)\]');
   for (final part in academicParts(markdown)) {
     if (part.math || part.codeLanguage != null) continue;
     for (final m in bracketRe.allMatches(withoutInlineMathOrCode(part.text))) {
       final inner = m.group(1)!;
-      for (final n in _expandNumberSpec(inner, maxIndex: maxIndex)) {
+      for (final n in expandNumberSpec(inner, maxIndex: maxIndex)) {
         out.add(n);
       }
     }
   }
   return out;
-}
-
-List<int> _expandNumberSpec(String spec, {int maxIndex = 64}) {
-  final result = <int>[];
-  for (final part in spec.split(RegExp(r'[,，、]'))) {
-    final trimmed = part.trim();
-    if (trimmed.isEmpty) {
-      continue;
-    }
-    final rangeMatch = RegExp(r'^(\d{1,6})\s*[\-–—~]\s*(\d{1,6})$')
-        .firstMatch(trimmed);
-    if (rangeMatch != null) {
-      final start = int.parse(rangeMatch.group(1)!);
-      final end = int.parse(rangeMatch.group(2)!);
-      if (start >= 1 &&
-          end >= start &&
-          end <= maxIndex &&
-          (end - start) <= 12) {
-        for (var i = start; i <= end; i++) {
-          result.add(i);
-        }
-      }
-    } else {
-      final v = int.tryParse(trimmed);
-      if (v != null && v >= 1 && v <= maxIndex) {
-        result.add(v);
-      }
-    }
-  }
-  return result;
 }
 
 /// Normalizes light inline LaTeX math (`$...$` / `\(...\)`) into clean readable
@@ -870,7 +840,7 @@ class _AcademicMarkdownState extends ConsumerState<AcademicMarkdown> {
         );
       } else if (m.group(15) != null) {
         // Citation bracket: [1], [1, 3], [1-3]
-        final nums = _expandNumberSpec(m.group(15)!, maxIndex: 999999);
+        final nums = expandNumberSpec(m.group(15)!, maxIndex: 999999);
         var matchedAny = false;
         for (final n in nums) {
           final cit = widget.citations[n];

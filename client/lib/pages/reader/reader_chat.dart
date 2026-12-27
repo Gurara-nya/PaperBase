@@ -23,30 +23,33 @@ const _starters = ['用了什么方法？', '主要结果是什么？', '有哪�
 
 /// Questions to the paper, answered from its own passages.
 class ReaderChat extends ConsumerStatefulWidget {
-  const ReaderChat({super.key, required this.paper, this.draft = ''});
+  const ReaderChat({super.key, required this.paper, this.controller});
 
   final Paper paper;
 
-  /// Text to ask about, put into the field.
-  final String draft;
+  /// The open reader holds an unsent question across panel and tab changes.
+  final TextEditingController? controller;
 
   @override
   ConsumerState<ReaderChat> createState() => _ReaderChatState();
 }
 
 class _ReaderChatState extends ConsumerState<ReaderChat> {
-  late final _controller = TextEditingController(text: _quoted(widget.draft));
+  late final _local = TextEditingController();
+  TextEditingController get _controller => widget.controller ?? _local;
   final _focus = FocusNode(debugLabel: 'chat');
   final _scroll = ScrollController();
 
-  static String _quoted(String draft) =>
-      draft.isEmpty ? '' : '“$draft”这句话是什么意思？';
-
   @override
-  void didUpdateWidget(ReaderChat oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.draft != oldWidget.draft && widget.draft.isNotEmpty) {
-      _controller.text = _quoted(widget.draft);
+  void initState() {
+    super.initState();
+    widget.controller?.addListener(_focusDraft);
+  }
+
+  void _focusDraft() {
+    if (_controller.text.isNotEmpty &&
+        !_focus.hasFocus &&
+        _controller.selection.baseOffset < 0) {
       _focus.requestFocus();
     }
   }
@@ -54,7 +57,8 @@ class _ReaderChatState extends ConsumerState<ReaderChat> {
   @override
   void dispose() {
     _scroll.dispose();
-    _controller.dispose();
+    widget.controller?.removeListener(_focusDraft);
+    if (widget.controller == null) _local.dispose();
     _focus.dispose();
     super.dispose();
   }
@@ -220,7 +224,7 @@ class _Starters extends ConsumerWidget {
           children: [
             GlyphIcon(PaperGlyphs.chat, size: 28, color: color.opacity60),
             Text(
-              hasKey ? '已启用全局 AI 深度问答（$qaModel），基于本文原文依据流式作答并附页码引句。' : '回答从这篇论文已整理的知识里挑选，并附上原句。\n填入全局 ChatGPT / OpenAI API Key 后可开启 AI 多轮深度问答。',
+              hasKey ? '提问时会把这篇论文的可读正文发给 $qaModel。长文按问题选段，点击回答中的引用可回到原文。' : '回答从这篇论文已整理的知识里挑选，并附上原句。\n填入全局 ChatGPT / OpenAI API Key 后可开启 AI 多轮深度问答。',
               textAlign: TextAlign.center,
               style: AppTextStyle.footnote.of(context).copyWith(color: color),
             ),
@@ -339,13 +343,17 @@ class _Turn extends ConsumerWidget {
                               dimension: 16,
                               child: ActivityIndicator(),
                             ),
-                            Text(
-                              '在这篇论文里找依据…',
-                              style: AppTextStyle.footnote
-                                  .of(context)
-                                  .copyWith(
-                                    color: colorScheme.onSurfaceVariant,
-                                  ),
+                            Flexible(
+                              child: Text(
+                                turn.coverage.isNotEmpty
+                                    ? '${turn.coverage} · 正在回答…'
+                                    : '在这篇论文里找依据…',
+                                style: AppTextStyle.footnote
+                                    .of(context)
+                                    .copyWith(
+                                      color: colorScheme.onSurfaceVariant,
+                                    ),
+                              ),
                             ),
                           ],
                         ),

@@ -17,6 +17,7 @@ import '../state/state.dart';
 import '../ui/ui.dart';
 import '../widgets/tablet_navigation.dart';
 import 'drop_import.dart';
+import 'messages.dart';
 
 const _maxRailWidth = 840.0;
 const _leastPageWidth = 380.0;
@@ -32,7 +33,7 @@ class _Stacked extends Notifier<Set<AppTab>> {
 
 final _stackedProvider = NotifierProvider<_Stacked, Set<AppTab>>(_Stacked.new);
 
-class HomeShell extends ConsumerWidget {
+class HomeShell extends ConsumerStatefulWidget {
   const HomeShell({super.key});
 
   static final _navigators = {
@@ -48,8 +49,24 @@ class HomeShell extends ConsumerWidget {
       _navigators[tab]!.currentState?.canPop() ?? false;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<HomeShell> createState() => _HomeShellState();
+}
+
+class _HomeShellState extends ConsumerState<HomeShell> {
+  Timer? _exitWindow;
+
+  @override
+  void dispose() {
+    _exitWindow?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final mobile = ViewScope.isMobileOf(context);
+    final navigators = HomeShell._navigators;
+    ref.listen(navProvider, (_, _) => _exitWindow?.cancel());
+    if (ModalRoute.isCurrentOf(context) == false) _exitWindow?.cancel();
     final width = ViewScope.sizeOf(context).width;
     final tab = ref.watch(navProvider);
     final page = SurfaceLevel.page.colorOf(context.colorScheme);
@@ -60,7 +77,7 @@ class HomeShell extends ConsumerWidget {
       final next = AppTab.primary[index];
       if (next == tab) {
         // Tapped again, a tab returns to its first page.
-        _navigators[tab]!.currentState?.popUntil((route) => route.isFirst);
+        navigators[tab]!.currentState?.popUntil((route) => route.isFirst);
       } else {
         ref.read(navProvider.notifier).to(next);
       }
@@ -68,13 +85,29 @@ class HomeShell extends ConsumerWidget {
 
     return PopGuard(
       onPop: (context) async {
-        final navigator = _navigators[tab]!.currentState;
+        final navigator = navigators[tab]!.currentState;
         if (navigator != null && await navigator.maybePop()) {
+          return false;
+        }
+        if (!mounted || ref.read(navProvider) != tab) return false;
+        final android = defaultTargetPlatform == TargetPlatform.android;
+        if (android && tab == AppTab.library && letGo(ref)) return false;
+        if (android &&
+            tab == AppTab.knowledge &&
+            ref.read(knowledgeTabProvider) != KnowledgeTab.search) {
+          ref.read(knowledgeTabProvider.notifier).to(KnowledgeTab.search);
           return false;
         }
         if (tab != AppTab.overview) {
           ref.read(navProvider.notifier).to(AppTab.overview);
+        } else if (android && !(_exitWindow?.isActive ?? false)) {
+          _exitWindow = Timer(
+            const Duration(seconds: 2),
+            () => _exitWindow = null,
+          );
+          showMessage('再按一次返回，退到后台');
         } else {
+          _exitWindow?.cancel();
           await SystemNavigator.pop();
         }
         // There is nothing below this page to show instead of it.
@@ -113,8 +146,7 @@ class HomeShell extends ConsumerWidget {
                               pageBuilder: (context, index, active) => _TabPage(
                                 tab: AppTab.values[index],
                                 active: active,
-                                navigatorKey:
-                                    _navigators[AppTab.values[index]]!,
+                                navigatorKey: navigators[AppTab.values[index]]!,
                               ),
                             ),
                           ),

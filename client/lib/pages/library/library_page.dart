@@ -39,6 +39,7 @@ class LibraryPage extends ConsumerWidget {
         final wide = constraints.maxWidth >= libraryPaneWidth;
         return SplitPane(
           open: wide && exists,
+          onSystemBack: () => letGo(ref),
           width: 420,
           page: _Library(showsPane: wide),
           pane: exists

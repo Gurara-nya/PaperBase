@@ -7,6 +7,8 @@ import '../data/knowledge_search.dart';
 import '../data/local_backend.dart';
 import '../data/nas_http.dart';
 import '../data/openai_service.dart';
+import '../data/paper_reading.dart';
+import '../data/reading_answer.dart';
 import '../model/model.dart';
 import 'ai_state.dart';
 import 'base.dart';
@@ -24,6 +26,7 @@ class ChatTurn {
     this.answer = '',
     this.passages = const [],
     this.actor = '',
+    this.coverage = '',
     this.createdAt,
     this.done = false,
     this.error = '',
@@ -44,6 +47,7 @@ class ChatTurn {
   final String answer;
   final List<Passage> passages;
   final String actor;
+  final String coverage;
   final DateTime? createdAt;
   final bool done;
   final String error;
@@ -53,6 +57,7 @@ class ChatTurn {
     String? answer,
     List<Passage>? passages,
     String? actor,
+    String? coverage,
     DateTime? createdAt,
     bool? done,
     String? error,
@@ -62,6 +67,7 @@ class ChatTurn {
     answer: answer ?? this.answer,
     passages: passages ?? this.passages,
     actor: actor ?? this.actor,
+    coverage: coverage ?? this.coverage,
     createdAt: createdAt ?? this.createdAt,
     done: done ?? this.done,
     error: error ?? this.error,
@@ -124,38 +130,75 @@ class ChatNotifier extends Notifier<List<ChatTurn>> {
 
     try {
       if (useAi) {
-        final evidence = await _gatherPaperEvidence(paper, cleanQ);
-        final passages = [for (final e in evidence) e.passage];
-        final messages = PaperQaPrompt.buildPaperMessages(
-          paper: paper,
-          question: cleanQ,
-          evidence: evidence,
-          priorTurns: priorTurns,
-        );
-        final buffer = StringBuffer();
-        await for (final delta in ref.read(openAiServiceProvider).streamChat(
-          endpoint: endpoint,
-          thinkingLevel: settings.qaThinkingLevel,
-          messages: messages,
-        )) {
-          buffer.write(delta);
+        final backend = ref.read(backendProvider);
+        final nas =
+            !paper.demo && settings.nasEnabled && settings.hasNasEndpoint
+            ? ref.read(nasHttpClientProvider)
+            : null;
+        final document = backend is LocalBackend
+            ? await PaperReading.load(paper, backend, nas)
+            : null;
+        if (!ref.mounted) return;
+        final service = ref.read(openAiServiceProvider);
+        if (document != null) {
+          final related = state.reversed
+              .skip(1)
+              .take(1)
+              .expand((t) => t.passages);
+          await for (final update in streamReadingAnswer(
+            documents: [document],
+            question: cleanQ,
+            priorTurns: priorTurns,
+            service: service,
+            endpoint: endpoint,
+            thinkingLevel: settings.qaThinkingLevel,
+            related: related,
+          )) {
+            if (!ref.mounted) return;
+            put(
+              (t) => t.copyWith(
+                answer: update.text,
+                passages: update.passages,
+                coverage: update.coverage,
+                actor: '$actor · ${update.coverage}',
+              ),
+            );
+          }
+          put((t) => t.copyWith(done: true, answer: t.answer.trim()));
+        } else {
+          final evidence = await _gatherPaperEvidence(paper, cleanQ);
+          if (!ref.mounted) return;
+          final passages = [for (final e in evidence) e.passage];
+          final source = evidence.isNotEmpty ? '原文片段' : '仅题录与摘要';
+          final messages = PaperQaPrompt.buildPaperMessages(
+            paper: paper,
+            question: cleanQ,
+            evidence: evidence,
+            priorTurns: priorTurns,
+          );
+          final buffer = StringBuffer();
+          put((t) => t.copyWith(coverage: source, actor: '$actor · $source'));
+          await for (final delta in service.streamChat(
+            endpoint: endpoint,
+            thinkingLevel: settings.qaThinkingLevel,
+            messages: messages,
+          )) {
+            buffer.write(delta);
+            put(
+              (turn) =>
+                  turn.copyWith(answer: buffer.toString(), passages: passages),
+            );
+          }
           put(
             (turn) => turn.copyWith(
-              answer: buffer.toString(),
+              answer: buffer.toString().trim(),
               passages: passages,
+              done: true,
             ),
           );
         }
-        put(
-          (turn) => turn.copyWith(
-            answer: buffer.toString().trim(),
-            passages: passages,
-            done: true,
-          ),
-        );
       } else {
-        await for (final part
-            in ref.read(backendProvider).ask(paper, cleanQ)) {
+        await for (final part in ref.read(backendProvider).ask(paper, cleanQ)) {
           put(
             (turn) => turn.copyWith(
               answer: part.text,
@@ -170,18 +213,20 @@ class ChatNotifier extends Notifier<List<ChatTurn>> {
       if (ref.mounted && index < state.length && !paper.demo) {
         final finished = state[index];
         if (finished.error.isEmpty && finished.answer.trim().isNotEmpty) {
-          ref.read(qaRecordsProvider.notifier).upsert(
-            PaperQaRecord(
-              id: turnId,
-              paperId: paperId,
-              question: cleanQ,
-              answer: finished.answer,
-              passages: finished.passages,
-              actor: actor,
-              createdAt: now,
-              updatedAt: DateTime.now(),
-            ),
-          );
+          ref
+              .read(qaRecordsProvider.notifier)
+              .upsert(
+                PaperQaRecord(
+                  id: turnId,
+                  paperId: paperId,
+                  question: cleanQ,
+                  answer: finished.answer,
+                  passages: finished.passages,
+                  actor: finished.actor,
+                  createdAt: now,
+                  updatedAt: DateTime.now(),
+                ),
+              );
         }
       }
     } on AiServiceException catch (error) {
@@ -193,7 +238,7 @@ class ChatNotifier extends Notifier<List<ChatTurn>> {
     }
   }
 
-  /// Collects up to 8 numbered, verbatim-grounded evidence passages for [paper]
+  /// Fallback when the full text is unavailable. Collects up to 8 passages for [paper]
   /// across extracted knowledge points, local page text, and on-demand NAS FTS5.
   Future<List<({int index, Passage passage, String summary})>>
   _gatherPaperEvidence(Paper paper, String question) async {
@@ -218,15 +263,14 @@ class ChatNotifier extends Notifier<List<ChatTurn>> {
     }
 
     // 1. Top query-matched knowledge items for this paper
-    final matchedItems = await KnowledgeSearch.of(
-      kb,
-    ).answersOf(paper.id, question);
+    final matchedItems = await KnowledgeSearch.of(kb)
+        .answersOf(paper.id, question);
     for (final item in matchedItems) {
       addPassage(item.passage, item.text);
     }
 
-    // 2. Local extracted PDF page text passages (if already available locally)
-    if (backend is LocalBackend && collected.length < 6) {
+    // 2. Bundled sample documents use their existing citations.
+    if (backend is LocalBackend && paper.demo && collected.length < 6) {
       final localPassages = await backend.findLocalTextPassages(
         paper,
         question,
@@ -248,7 +292,7 @@ class ChatNotifier extends Notifier<List<ChatTurn>> {
             .read(nasHttpClientProvider)
             .searchFtsPassages(question, paperId: paper.id, limit: 5);
         for (final p in remoteHits) {
-          addPassage(p);
+          if (p.paperId == paper.id) addPassage(p);
         }
       } on Object {
         // Offline fallback continues with local items.
@@ -278,7 +322,10 @@ class ChatNotifier extends Notifier<List<ChatTurn>> {
       return;
     }
     ref.read(qaRecordsProvider.notifier).remove(id);
-    state = [for (final t in state) if (t.id != id) t];
+    state = [
+      for (final t in state)
+        if (t.id != id) t,
+    ];
   }
 
   void clear() {

@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/widgets.dart';
 
 import '../ui/ui.dart';
@@ -17,6 +18,7 @@ class SplitPane extends StatefulWidget {
     this.minWidth = 320,
     this.maxShare = 0.6,
     this.gap = 0,
+    this.onSystemBack,
   });
 
   final bool open;
@@ -28,6 +30,7 @@ class SplitPane extends StatefulWidget {
   final double minWidth;
   final double maxShare;
   final double gap;
+  final VoidCallback? onSystemBack;
 
   @override
   State<SplitPane> createState() => _SplitPaneState();
@@ -61,117 +64,136 @@ class _SplitPaneState extends State<SplitPane> {
   Widget build(BuildContext context) {
     final colorScheme = context.colorScheme;
     final system = MediaQuery.paddingOf(context);
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final most = math.max(
-          widget.minWidth,
-          constraints.maxWidth * widget.maxShare,
-        );
-        final width = _width.clamp(widget.minWidth, most).toDouble();
-        return SpringBuilder(
-          value: widget.open ? 1 : 0,
-          spring: Springs.page,
-          onRest: () {
-            if (!widget.open && _present) {
-              setState(() => _present = false);
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    final onBack = widget.onSystemBack;
+    return PopGuard(
+      onPop:
+          defaultTargetPlatform == TargetPlatform.android &&
+              widget.open &&
+              onBack != null
+          ? (_) {
+              FocusScope.of(context).unfocus();
+              onBack();
+              return false;
             }
-          },
-          builder: (context, share, page) {
-            final shown =
-                math.max(0.0, share) * (width + widget.gap + system.right);
-            return Stack(
-              children: [
-                // Beside the page too, nothing under this one shows through.
-                Positioned.fill(
-                  child: ColoredBox(
-                    color: SurfaceLevel.page.colorOf(colorScheme),
-                  ),
-                ),
-                Positioned.fill(
-                  right: shown,
-                  child: Roomy(
-                    least: math.min(constraints.maxWidth, 340),
-                    child: MediaQuery(
-                      data: _besidePane(MediaQuery.of(context), share),
-                      child: page!,
+          : null,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final most = math.max(
+            widget.minWidth,
+            constraints.maxWidth * widget.maxShare,
+          );
+          final width = _width.clamp(widget.minWidth, most).toDouble();
+          return SpringBuilder(
+            value: widget.open ? 1 : 0,
+            spring: Springs.page,
+            onRest: () {
+              if (!widget.open && _present) {
+                setState(() => _present = false);
+              }
+            },
+            builder: (context, share, page) {
+              final shown =
+                  math.max(0.0, share) * (width + widget.gap + system.right);
+              return Stack(
+                children: [
+                  // Beside the page too, nothing under this one shows through.
+                  Positioned.fill(
+                    child: ColoredBox(
+                      color: SurfaceLevel.page.colorOf(colorScheme),
                     ),
                   ),
-                ),
-                if (_present && _pane != null)
-                  Positioned(
-                    top: system.top,
-                    bottom: 0,
-                    left: constraints.maxWidth - shown + widget.gap,
-                    width: width,
-                    child: MediaQuery.removePadding(
-                      context: context,
-                      removeLeft: true,
-                      removeTop: true,
-                      removeRight: true,
-                      child: Fade(
-                        opacity: share.clamp(0.0, 1.0),
-                        // One of another kind fades in over the one before,
-                        // which goes once it is covered: their frames are one.
-                        child: AnimatedSwitcher(
-                          duration: context.motionDuration(commonDuration),
-                          switchInCurve: const Interval(
-                            0,
-                            0.7,
-                            curve: Curves.easeOut,
-                          ),
-                          switchOutCurve: const Interval(0, 0.3),
-                          layoutBuilder: (current, previous) => Stack(
-                            fit: StackFit.expand,
-                            children: [...previous, ?current],
-                          ),
-                          child: KeyedSubtree(
-                            key: ValueKey(_pane.runtimeType),
-                            child: FootShade(child: _pane!),
-                          ),
-                        ),
+                  Positioned.fill(
+                    right: shown,
+                    child: Roomy(
+                      least: math.min(constraints.maxWidth, 340),
+                      child: MediaQuery(
+                        data: _besidePane(MediaQuery.of(context), share),
+                        child: page!,
                       ),
                     ),
                   ),
-                if (_present)
-                  Positioned(
-                    top: 0,
-                    bottom: 0,
-                    left: constraints.maxWidth - shown + widget.gap - 5,
-                    width: 10,
-                    child: MouseRegion(
-                      cursor: SystemMouseCursors.resizeLeftRight,
-                      onEnter: (_) => setState(() => _grip = true),
-                      onExit: (_) => setState(() => _grip = false),
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onHorizontalDragUpdate: (details) => setState(
-                          () => _width = (width - details.delta.dx).clamp(
-                            widget.minWidth,
-                            most,
-                          ),
-                        ),
-                        child: Center(
-                          child: AnimatedContainer(
-                            duration: context.motionDuration(midDuration),
-                            width: 3,
-                            height: _grip ? 56 : 28,
-                            decoration: ShapeDecoration(
-                              color: colorScheme.onSurfaceVariant.withValues(
-                                alpha: _grip ? 0.5 : 0,
-                              ),
-                              shape: AppShape.full,
+                  if (_present && _pane != null)
+                    Positioned(
+                      top: system.top,
+                      // Unlike the main page, this pane is a sibling of the
+                      // scaffold. Consume the live IME inset exactly once.
+                      bottom: keyboard,
+                      left: constraints.maxWidth - shown + widget.gap,
+                      width: width,
+                      child: MediaQuery(
+                        data: MediaQuery.of(context)
+                            .removeViewInsets(removeBottom: true)
+                            .removePadding(
+                              removeLeft: true,
+                              removeTop: true,
+                              removeRight: true,
+                            ),
+                        child: Fade(
+                          opacity: share.clamp(0.0, 1.0),
+                          // One of another kind fades in over the one before,
+                          // which goes once it is covered: their frames are one.
+                          child: AnimatedSwitcher(
+                            duration: context.motionDuration(commonDuration),
+                            switchInCurve: const Interval(
+                              0,
+                              0.7,
+                              curve: Curves.easeOut,
+                            ),
+                            switchOutCurve: const Interval(0, 0.3),
+                            layoutBuilder: (current, previous) => Stack(
+                              fit: StackFit.expand,
+                              children: [...previous, ?current],
+                            ),
+                            child: KeyedSubtree(
+                              key: ValueKey(_pane.runtimeType),
+                              child: FootShade(child: _pane!),
                             ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-              ],
-            );
-          },
-          child: widget.page,
-        );
-      },
+                  if (_present)
+                    Positioned(
+                      top: 0,
+                      bottom: 0,
+                      left: constraints.maxWidth - shown + widget.gap - 5,
+                      width: 10,
+                      child: MouseRegion(
+                        cursor: SystemMouseCursors.resizeLeftRight,
+                        onEnter: (_) => setState(() => _grip = true),
+                        onExit: (_) => setState(() => _grip = false),
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onHorizontalDragUpdate: (details) => setState(
+                            () => _width = (width - details.delta.dx).clamp(
+                              widget.minWidth,
+                              most,
+                            ),
+                          ),
+                          child: Center(
+                            child: AnimatedContainer(
+                              duration: context.motionDuration(midDuration),
+                              width: 3,
+                              height: _grip ? 56 : 28,
+                              decoration: ShapeDecoration(
+                                color: colorScheme.onSurfaceVariant.withValues(
+                                  alpha: _grip ? 0.5 : 0,
+                                ),
+                                shape: AppShape.full,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
+            child: widget.page,
+          );
+        },
+      ),
     );
   }
 }
