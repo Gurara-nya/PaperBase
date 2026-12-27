@@ -337,6 +337,9 @@ void main() {
       final firstPane = LiquidGlassDebug.lastCapture!.panes.single;
       expect(await _behind(tester, firstPane, firstPane.pane.center), red);
 
+      // Reading the first capture lets Impeller finish loading the pane
+      // shader. Paint that change before measuring the body-only update.
+      await tester.pumpAndSettle();
       footPaints = 0;
       bodyColor.value = green;
       await tester.pump();

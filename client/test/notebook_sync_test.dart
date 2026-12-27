@@ -70,7 +70,17 @@ db.close_thread_conn()
               }
             },
           );
-      final port = await ready.future.timeout(const Duration(seconds: 10));
+      // A cold Windows runner can take longer than ten seconds to import
+      // Python and open SQLite alongside the rest of the Flutter suite.
+      // Bound just startup. An early process exit still fails immediately.
+      final startup = Duration(seconds: Platform.isWindows ? 25 : 10);
+      final port = await ready.future.timeout(
+        startup,
+        onTimeout: () => throw TimeoutException(
+          'Local PaperBase test server did not announce its port',
+          startup,
+        ),
+      );
       ProviderContainer device(String name) {
         final folder = Directory('${root.path}/$name')..createSync();
         Directory('${folder.path}/index').createSync();
