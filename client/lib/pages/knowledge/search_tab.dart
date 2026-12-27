@@ -34,6 +34,7 @@ class SearchTab extends ConsumerStatefulWidget {
 }
 
 class _SearchTabState extends ConsumerState<SearchTab> {
+  static const _columnWidth = 1040.0;
   final _controller = TextEditingController();
   final _scroll = ScrollController();
   final _focus = FocusNode(debugLabel: 'knowledge search');
@@ -208,216 +209,227 @@ class _SearchTabState extends ConsumerState<SearchTab> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Expanded(
-          child: AnswerTimeline(
-            controller: _scroll,
-            active: chat,
-            child: PageScroll(
+          child: Padding(
+            // The search strip stays put. Keep text, selection handles and
+            // source controls out from underneath it while scrolling.
+            padding: EdgeInsets.only(top: context.contentTopPadding),
+            child: AnswerTimeline(
               controller: _scroll,
-              padding: EdgeInsets.fromLTRB(
-                context.listInsets.margin,
-                context.contentTopPadding + 4,
-                context.listInsets.margin,
-                chat ? 14 : context.bottomInset + 32,
-              ),
-              child: Align(
-                alignment: AlignmentDirectional.topStart,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 1040),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        spacing: 8,
-                        children: [
-                          Expanded(
-                            child: SearchField(
-                              controller: _controller,
-                              focusNode: _focus,
+              active: chat,
+              maxContentWidth: _columnWidth,
+              contentMargin: context.listInsets.margin,
+              child: PageScroll(
+                controller: _scroll,
+                padding: EdgeInsets.fromLTRB(
+                  context.listInsets.margin,
+                  4,
+                  context.listInsets.margin,
+                  chat ? 14 : context.bottomInset + 32,
+                ),
+                child: Align(
+                  alignment: AlignmentDirectional.topStart,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: _columnWidth),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          spacing: 8,
+                          children: [
+                            Expanded(
+                              child: SearchField(
+                                controller: _controller,
+                                focusNode: _focus,
+                                height: 48,
+                                fill: SurfaceLevel.card.colorOf(scheme),
+                                hintText: '检索原文或提问',
+                                onChanged: _handleTyping,
+                                onSubmitted: () => unawaited(
+                                  _submitQuestionAndSearch(autoAskAi: true),
+                                ),
+                              ),
+                            ),
+                            SizedBox(
                               height: 48,
-                              fill: SurfaceLevel.card.colorOf(scheme),
-                              hintText: '检索原文或提问',
-                              onChanged: _handleTyping,
-                              onSubmitted: () => unawaited(
-                                _submitQuestionAndSearch(autoAskAi: true),
-                              ),
-                            ),
-                          ),
-                          SizedBox(
-                            height: 48,
-                            child: DecoratedBox(
-                              decoration: ShapeDecoration(
-                                color: SurfaceLevel.card.colorOf(scheme),
-                                shape: AppShape.full,
-                              ),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 4,
+                              child: DecoratedBox(
+                                decoration: ShapeDecoration(
+                                  color: SurfaceLevel.card.colorOf(scheme),
+                                  shape: AppShape.full,
                                 ),
-                                child: VoiceMicButton(
-                                  controller: _controller,
-                                  onTextInserted: () =>
-                                      _handleTyping(_controller.text),
-                                ),
-                              ),
-                            ),
-                          ),
-                          FilledButton(
-                            style: const ButtonStyle(
-                              minimumSize: Size(80, 48),
-                              padding: EdgeInsets.symmetric(horizontal: 14),
-                            ),
-                            onPressed: qaBusy
-                                ? () => ref
-                                      .read(knowledgeQaProvider.notifier)
-                                      .stopStreaming()
-                                : () => unawaited(
-                                    _submitQuestionAndSearch(
-                                      autoAskAi: true,
-                                      promptKeyIfMissing: true,
-                                    ),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 4,
                                   ),
-                            child: SwapText(
-                              qaBusy ? '停止' : 'AI 问答',
-                              alignment: Alignment.center,
+                                  child: VoiceMicButton(
+                                    controller: _controller,
+                                    onTextInserted: () =>
+                                        _handleTyping(_controller.text),
+                                  ),
+                                ),
+                              ),
                             ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      MotionWrap(
-                        spacing: 10,
-                        runSpacing: 10,
-                        children: [
-                          SizedBox(
-                            key: const ValueKey('mode'),
-                            width:
-                                240 * MediaQuery.textScalerOf(context).scale(1),
-                            child: SegmentedControl<SearchMode>(
-                              segments: [
-                                for (final item in SearchMode.values)
-                                  (item, item.label),
+                            FilledButton(
+                              style: const ButtonStyle(
+                                minimumSize: Size(80, 48),
+                                padding: EdgeInsets.symmetric(horizontal: 14),
+                              ),
+                              onPressed: qaBusy
+                                  ? () => ref
+                                        .read(knowledgeQaProvider.notifier)
+                                        .stopStreaming()
+                                  : () => unawaited(
+                                      _submitQuestionAndSearch(
+                                        autoAskAi: true,
+                                        promptKeyIfMissing: true,
+                                      ),
+                                    ),
+                              child: SwapText(
+                                qaBusy ? '停止' : 'AI 问答',
+                                alignment: Alignment.center,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        MotionWrap(
+                          spacing: 10,
+                          runSpacing: 10,
+                          children: [
+                            SizedBox(
+                              key: const ValueKey('mode'),
+                              width:
+                                  240 *
+                                  MediaQuery.textScalerOf(context).scale(1),
+                              child: SegmentedControl<SearchMode>(
+                                segments: [
+                                  for (final item in SearchMode.values)
+                                    (item, item.label),
+                                ],
+                                value: mode,
+                                onChanged: (value) {
+                                  ref
+                                      .read(settingsProvider.notifier)
+                                      .change(
+                                        (state) =>
+                                            state.copyWith(searchMode: value),
+                                      );
+                                  unawaited(_search());
+                                },
+                              ),
+                            ),
+                            Row(
+                              key: const ValueKey('filters'),
+                              mainAxisSize: MainAxisSize.min,
+                              spacing: 8,
+                              children: [
+                                _Picker(
+                                  label: '类型',
+                                  count: _kinds.length,
+                                  items: () => [
+                                    for (final kind in KnowledgeKind.values)
+                                      PopupMenuItem(
+                                        label: kind.label,
+                                        glyph: kindGlyphOf(kind),
+                                        checked: _kinds.contains(kind),
+                                        keepsOpen: true,
+                                        onPressed: () {
+                                          setState(
+                                            () =>
+                                                _kinds = _toggled(_kinds, kind),
+                                          );
+                                          unawaited(_search());
+                                        },
+                                      ),
+                                  ],
+                                ),
+                                _Picker(
+                                  label: '合集',
+                                  count: _collections.length,
+                                  items: () => [
+                                    for (final entry in collections)
+                                      PopupMenuItem(
+                                        label: entry.name,
+                                        checked: _collections.contains(
+                                          entry.id,
+                                        ),
+                                        keepsOpen: true,
+                                        onPressed: () {
+                                          setState(
+                                            () => _collections = _toggled(
+                                              _collections,
+                                              entry.id,
+                                            ),
+                                          );
+                                          unawaited(_search());
+                                        },
+                                      ),
+                                  ],
+                                ),
                               ],
-                              value: mode,
-                              onChanged: (value) {
-                                ref
-                                    .read(settingsProvider.notifier)
-                                    .change(
-                                      (state) =>
-                                          state.copyWith(searchMode: value),
-                                    );
-                                unawaited(_search());
-                              },
                             ),
-                          ),
-                          Row(
-                            key: const ValueKey('filters'),
-                            mainAxisSize: MainAxisSize.min,
-                            spacing: 8,
-                            children: [
-                              _Picker(
-                                label: '类型',
-                                count: _kinds.length,
-                                items: () => [
-                                  for (final kind in KnowledgeKind.values)
-                                    PopupMenuItem(
-                                      label: kind.label,
-                                      glyph: kindGlyphOf(kind),
-                                      checked: _kinds.contains(kind),
-                                      keepsOpen: true,
-                                      onPressed: () {
-                                        setState(
-                                          () => _kinds = _toggled(_kinds, kind),
-                                        );
-                                        unawaited(_search());
-                                      },
-                                    ),
-                                ],
-                              ),
-                              _Picker(
-                                label: '合集',
-                                count: _collections.length,
-                                items: () => [
-                                  for (final entry in collections)
-                                    PopupMenuItem(
-                                      label: entry.name,
-                                      checked: _collections.contains(entry.id),
-                                      keepsOpen: true,
-                                      onPressed: () {
-                                        setState(
-                                          () => _collections = _toggled(
-                                            _collections,
-                                            entry.id,
-                                          ),
-                                        );
-                                        unawaited(_search());
-                                      },
-                                    ),
-                                ],
-                              ),
-                            ],
-                          ),
-                          const AiQuickBar(
-                            key: ValueKey('ai-quick'),
-                            target: AiQuickTarget.qa,
-                          ),
-                          if (qaTurns.isNotEmpty)
-                            Chip(
-                              key: const ValueKey('clear-qa'),
-                              label: '清空对话 (${qaTurns.length})',
-                              onPressed: () => ref
-                                  .read(knowledgeQaProvider.notifier)
-                                  .clearSession(),
+                            const AiQuickBar(
+                              key: ValueKey('ai-quick'),
+                              target: AiQuickTarget.qa,
                             ),
-                        ],
-                      ),
-                      const SizedBox(height: 18),
+                            if (qaTurns.isNotEmpty)
+                              Chip(
+                                key: const ValueKey('clear-qa'),
+                                label: '清空对话 (${qaTurns.length})',
+                                onPressed: () => ref
+                                    .read(knowledgeQaProvider.notifier)
+                                    .clearSession(),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 18),
 
-                      // Multi-turn Cross-Literature AI Q&A Workspace
-                      SpringReveal(
-                        visible: qaTurns.isNotEmpty,
-                        child: Padding(
-                          padding: const EdgeInsets.only(bottom: 22),
-                          child: _KnowledgeQaWorkspace(
-                            turns: qaTurns,
-                            collections: _collections.toList(),
-                            kinds: _kinds,
+                        // Multi-turn Cross-Literature AI Q&A Workspace
+                        SpringReveal(
+                          visible: qaTurns.isNotEmpty,
+                          child: Padding(
+                            padding: const EdgeInsets.only(bottom: 22),
+                            child: _KnowledgeQaWorkspace(
+                              turns: qaTurns,
+                              collections: _collections.toList(),
+                              kinds: _kinds,
+                            ),
                           ),
                         ),
-                      ),
 
-                      SpringSwap(
-                        lift: 12,
-                        child: result == null
-                            ? (qaTurns.isNotEmpty
-                                  ? const SizedBox.shrink(
-                                      key: ValueKey('qa-only'),
-                                    )
-                                  : _Ideas(
-                                      key: const ValueKey('ideas'),
-                                      onAsk: _ask,
-                                    ))
-                            : chat && !searchOnly
-                            ? AnswerDetails(
-                                key: ValueKey(('search', result.query.text)),
-                                label: '查看检索结果 · ${result.hits.length} 段原文',
-                                child: _Results(
+                        SpringSwap(
+                          lift: 12,
+                          child: result == null
+                              ? (qaTurns.isNotEmpty
+                                    ? const SizedBox.shrink(
+                                        key: ValueKey('qa-only'),
+                                      )
+                                    : _Ideas(
+                                        key: const ValueKey('ideas'),
+                                        onAsk: _ask,
+                                      ))
+                              : chat && !searchOnly
+                              ? AnswerDetails(
+                                  key: ValueKey(('search', result.query.text)),
+                                  label: '查看检索结果 · ${result.hits.length} 段原文',
+                                  child: _Results(
+                                    result: result,
+                                    busy: _busy,
+                                    asAgent: _asAgent,
+                                    onAsAgent: (value) =>
+                                        setState(() => _asAgent = value),
+                                  ),
+                                )
+                              : _Results(
+                                  key: const ValueKey('results'),
                                   result: result,
                                   busy: _busy,
                                   asAgent: _asAgent,
                                   onAsAgent: (value) =>
                                       setState(() => _asAgent = value),
                                 ),
-                              )
-                            : _Results(
-                                key: const ValueKey('results'),
-                                result: result,
-                                busy: _busy,
-                                asAgent: _asAgent,
-                                onAsAgent: (value) =>
-                                    setState(() => _asAgent = value),
-                              ),
-                      ),
-                    ],
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -438,7 +450,7 @@ class _SearchTabState extends ConsumerState<SearchTab> {
               alignment: AlignmentDirectional.centerStart,
               heightFactor: 1,
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1040),
+                constraints: const BoxConstraints(maxWidth: _columnWidth),
                 child: _FollowUp(
                   busy: qaBusy,
                   collections: _collections.toList(),

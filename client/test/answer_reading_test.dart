@@ -961,6 +961,75 @@ $$\sum_i x_i$$
   );
 
   testWidgets(
+    'tablet exposes sidebar navigation to screen readers even with an active page',
+    (tester) async {
+      final app = await TestApp.open(
+        tester,
+        size: const Size(1280, 800),
+        platform: TargetPlatform.android,
+      );
+      addTearDown(app.close);
+      expect(find.semantics.byLabel('文库'), findsOne);
+      // The open page also has a heading with this label.
+      final notes = find.semantics.byPredicate(
+        (node) =>
+            node.label == '笔记' &&
+            node.getSemanticsData().hasAction(SemanticsAction.tap),
+      );
+      tester.semantics.tap(notes);
+      await _frames(tester, 66);
+      expect(app.state.read(navProvider), AppTab.notes);
+      expect(
+        notes.evaluate().single,
+        isSemantics(isButton: true, isSelected: true, hasTapAction: true),
+      );
+      await app.tap('收起导航栏');
+      tester.semantics.tap(find.semantics.byLabel('知识'));
+      await _frames(tester, 66);
+      expect(app.state.read(navProvider), AppTab.knowledge);
+      tester.view.physicalSize = const Size(800, 1280);
+      await _frames(tester, 70);
+      expect(find.semantics.byLabel('文库'), findsOne);
+      expect(notes.evaluate().single, isSemantics(isSelected: false));
+    },
+  );
+
+  testWidgets(
+    'knowledge viewport starts below the floating strip and stays aligned on wide tablets',
+    (tester) async {
+      final ai = _Replies();
+      final app = await TestApp.open(
+        tester,
+        size: const Size(1440, 800),
+        platform: TargetPlatform.android,
+        mockAi: ai,
+      );
+      addTearDown(app.close);
+      await _start(app, false);
+      ai.chunks.add(_lines(0, 42));
+      await _frames(tester, 114);
+      final scroll = _timeline(tester);
+      scroll.position.jumpTo(scroll.position.maxScrollExtent - 145);
+      await _frames(tester);
+      final strip = tester.getRect(find.text('检索').hitTestable().first);
+      final viewport = tester.getRect(find.byWidget(scroll.widget));
+      expect(
+        viewport.top,
+        greaterThanOrEqualTo(strip.bottom + 4),
+        reason: 'Text and copy controls must not slide behind the segmented control',
+      );
+      final footer = tester.getRect(find.byKey(const ValueKey('follow-up')));
+      final arrow = tester.getRect(_button('滚动到底部'));
+      expect(
+        arrow.right,
+        inInclusiveRange(footer.right - 26, footer.right + 1),
+      );
+      expect(arrow.bottom, lessThan(footer.top));
+      unawaited(ai.chunks.close());
+    },
+  );
+
+  testWidgets(
     'tablet in portrait keeps readable labels, useful tap sizes and a visible selection',
     (tester) async {
       final app = await TestApp.open(

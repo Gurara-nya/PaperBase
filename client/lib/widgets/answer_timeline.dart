@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
@@ -15,11 +16,15 @@ class AnswerTimeline extends StatefulWidget {
     required this.controller,
     required this.active,
     required this.child,
+    this.maxContentWidth = double.infinity,
+    this.contentMargin = 16,
   });
 
   final ScrollController controller;
   final bool active;
   final Widget child;
+  final double maxContentWidth;
+  final double contentMargin;
 
   /// A text-selection gesture must not have its content scrolled away.
   static void pause(BuildContext context) =>
@@ -166,57 +171,67 @@ class _AnswerTimelineState extends State<AnswerTimeline> {
 
   @override
   Widget build(BuildContext context) {
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        NotificationListener<ScrollMetricsNotification>(
-          onNotification: (event) {
-            if (event.depth == 0 && event.metrics.axis == Axis.vertical) {
-              _schedule();
-            }
-            return false;
-          },
-          child: NotificationListener<ScrollNotification>(
-            onNotification: _onScroll,
-            child: Listener(
-              onPointerSignal: (event) {
-                if (event is PointerScrollEvent &&
-                    event.scrollDelta.dy < 0 &&
-                    event.scrollDelta.dx == 0) {
-                  _pause();
+    return LayoutBuilder(
+      builder: (context, box) {
+        final endInset = math.max(
+          widget.contentMargin,
+          box.maxWidth - widget.maxContentWidth - widget.contentMargin,
+        );
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            NotificationListener<ScrollMetricsNotification>(
+              onNotification: (event) {
+                if (event.depth == 0 && event.metrics.axis == Axis.vertical) {
+                  _schedule();
                 }
+                return false;
               },
-              child: widget.child,
+              child: NotificationListener<ScrollNotification>(
+                onNotification: _onScroll,
+                child: Listener(
+                  onPointerSignal: (event) {
+                    if (event is PointerScrollEvent &&
+                        event.scrollDelta.dy < 0 &&
+                        event.scrollDelta.dx == 0) {
+                      _pause();
+                    }
+                  },
+                  child: widget.child,
+                ),
+              ),
             ),
-          ),
-        ),
-        Positioned(
-          right: 16,
-          bottom: 12,
-          child: ValueListenableBuilder<bool>(
-            valueListenable: _showButton,
-            builder: (context, show, _) => Rise(
-              visible: show,
-              child: show
-                  ? Plate(
-                      radius: null,
-                      padding: EdgeInsets.zero,
-                      child: IconButton(
-                        tooltip: '滚动到底部',
-                        style: const ButtonStyle(minimumSize: Size.square(46)),
-                        onPressed: _resume,
-                        icon: GlyphIcon(
-                          AppGlyphs.arrowDown,
-                          size: 20,
-                          color: context.colorScheme.primary,
-                        ),
-                      ),
-                    )
-                  : null,
+            PositionedDirectional(
+              end: endInset,
+              bottom: 12,
+              child: ValueListenableBuilder<bool>(
+                valueListenable: _showButton,
+                builder: (context, show, _) => Rise(
+                  visible: show,
+                  child: show
+                      ? Plate(
+                          radius: null,
+                          padding: EdgeInsets.zero,
+                          child: IconButton(
+                            tooltip: '滚动到底部',
+                            style: const ButtonStyle(
+                              minimumSize: Size.square(46),
+                            ),
+                            onPressed: _resume,
+                            icon: GlyphIcon(
+                              AppGlyphs.arrowDown,
+                              size: 20,
+                              color: context.colorScheme.primary,
+                            ),
+                          ),
+                        )
+                      : null,
+                ),
+              ),
             ),
-          ),
-        ),
-      ],
+          ],
+        );
+      },
     );
   }
 }

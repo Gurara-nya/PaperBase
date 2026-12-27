@@ -226,85 +226,73 @@ class _TabletItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = context.colorScheme;
     final t = progress;
-    return Semantics(
-      button: true,
+    return PressSurface(
       selected: selected,
-      container: true,
-      child: PressSurface(
-        fill: Colors.transparent,
-        shape: AppShape.all(lerpDouble(23, 18, t)!),
-        onPressed: onPressed,
-        childFills: true,
-        child: SizedBox(
-          height: height,
-          child: SpringBuilder(
-            value: selected ? 1 : 0,
-            spring: Springs.fade,
-            builder: (context, activity, _) {
-              final a = activity.clamp(0.0, 1.0);
-              final ink = Color.lerp(
-                scheme.onSurfaceVariant,
-                scheme.primary,
-                a,
-              )!;
-              final size = lerpDouble(29, 26, t)!;
-              final labelSize = lerpDouble(14, 17, t)!;
-              final textStyle = AppTextStyle.custom(
-                context,
-                size: labelSize,
-                leading: labelSize + 5,
-                weight: FontWeight.lerp(FontWeight.w500, FontWeight.w700, a)!,
-              ).copyWith(color: ink);
-              return LayoutBuilder(
-                builder: (context, box) {
-                  final mid = box.maxWidth / 2;
-                  final labelWidth = math.min(82.0, box.maxWidth);
-                  final spacing = MediaQuery.textScalerOf(context)
-                      .scale(18)
-                      .clamp(16.0, 26.0);
-                  return Stack(
-                    children: [
-                      Positioned(
-                        left: lerpDouble(mid - size / 2, 17, t),
-                        top: lerpDouble(
-                          (height - size - spacing - 6) / 2,
-                          (height - size) / 2,
-                          t,
-                        ),
-                        width: size,
-                        height: size,
-                        child: GlyphIcon(
-                          tab.glyph,
-                          size: size,
-                          color: ink,
-                          fill: a,
+      fill: Colors.transparent,
+      shape: AppShape.all(lerpDouble(23, 18, t)!),
+      onPressed: onPressed,
+      childFills: true,
+      child: SizedBox(
+        height: height,
+        child: SpringBuilder(
+          value: selected ? 1 : 0,
+          spring: Springs.fade,
+          builder: (context, activity, _) {
+            final a = activity.clamp(0.0, 1.0);
+            final ink = Color.lerp(scheme.onSurfaceVariant, scheme.primary, a)!;
+            final size = lerpDouble(29, 26, t)!;
+            final labelSize = lerpDouble(14, 17, t)!;
+            final textStyle = AppTextStyle.custom(
+              context,
+              size: labelSize,
+              leading: labelSize + 5,
+              weight: FontWeight.lerp(FontWeight.w500, FontWeight.w700, a)!,
+            ).copyWith(color: ink);
+            return LayoutBuilder(
+              builder: (context, box) {
+                final mid = box.maxWidth / 2;
+                final labelWidth = math.min(82.0, box.maxWidth);
+                final spacing = MediaQuery.textScalerOf(context)
+                    .scale(18)
+                    .clamp(16.0, 26.0);
+                return Stack(
+                  children: [
+                    Positioned(
+                      left: lerpDouble(mid - size / 2, 17, t),
+                      top: lerpDouble(
+                        (height - size - spacing - 6) / 2,
+                        (height - size) / 2,
+                        t,
+                      ),
+                      width: size,
+                      height: size,
+                      child: GlyphIcon(
+                        tab.glyph,
+                        size: size,
+                        color: ink,
+                        fill: a,
+                      ),
+                    ),
+                    Positioned(
+                      left: lerpDouble(mid - labelWidth / 2, 56, t),
+                      top: lerpDouble((height + size + 6 - spacing) / 2, 0, t),
+                      height: lerpDouble(spacing, height, t),
+                      width: labelWidth,
+                      child: Align(
+                        alignment: Alignment(-t, 0),
+                        child: Text(
+                          tab.label,
+                          maxLines: 1,
+                          softWrap: false,
+                          style: textStyle,
                         ),
                       ),
-                      Positioned(
-                        left: lerpDouble(mid - labelWidth / 2, 56, t),
-                        top: lerpDouble(
-                          (height + size + 6 - spacing) / 2,
-                          0,
-                          t,
-                        ),
-                        height: lerpDouble(spacing, height, t),
-                        width: labelWidth,
-                        child: Align(
-                          alignment: Alignment(-t, 0),
-                          child: Text(
-                            tab.label,
-                            maxLines: 1,
-                            softWrap: false,
-                            style: textStyle,
-                          ),
-                        ),
-                      ),
-                    ],
-                  );
-                },
-              );
-            },
-          ),
+                    ),
+                  ],
+                );
+              },
+            );
+          },
         ),
       ),
     );

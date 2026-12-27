@@ -102,14 +102,20 @@ class HomeShell extends ConsumerWidget {
                         child: MediaQuery.removePadding(
                           context: context,
                           removeLeft: !mobile,
-                          child: PageStage(
-                            index: tab.index,
-                            itemCount: AppTab.values.length,
-                            axis: mobile ? Axis.horizontal : Axis.vertical,
-                            pageBuilder: (context, index, active) => _TabPage(
-                              tab: AppTab.values[index],
-                              active: active,
-                              navigatorKey: _navigators[AppTab.values[index]]!,
+                          // Keep the nested navigator's modal barrier local
+                          // to the page so the sidebar remains accessible.
+                          child: Semantics(
+                            container: true,
+                            child: PageStage(
+                              index: tab.index,
+                              itemCount: AppTab.values.length,
+                              axis: mobile ? Axis.horizontal : Axis.vertical,
+                              pageBuilder: (context, index, active) => _TabPage(
+                                tab: AppTab.values[index],
+                                active: active,
+                                navigatorKey:
+                                    _navigators[AppTab.values[index]]!,
+                              ),
                             ),
                           ),
                         ),
