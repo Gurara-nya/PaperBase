@@ -63,10 +63,10 @@ class PassageTile extends ConsumerWidget {
               addToMemo(context, ref, [MemoSource.passage(passage, paper)]),
         ),
         PopupMenuItem(
-          label: '复制这句话和出处',
+          label: passage.quote.isEmpty ? '复制页码和出处' : '复制这句话和出处',
           glyph: AppGlyphs.copy,
           onPressed: () => copyText(
-            '“${passage.quote}”（${paper?.shortName ?? '未知论文'}，第 ${passage.page} 页）',
+            '${passage.quote.isEmpty ? passage.section : "“${passage.quote}”"}（${paper?.shortName ?? '未知论文'}，第 ${passage.page} 页）',
           ),
         ),
       ],
@@ -121,16 +121,17 @@ class PassageTile extends ConsumerWidget {
                         maxLines: null,
                         style: AppTextStyle.subheadline.of(context),
                       ),
-                    Text.rich(
-                      _marked(
-                        passage.quote,
-                        matched,
-                        AppTextStyle.footnote
-                            .of(context)
-                            .copyWith(color: colorScheme.onSurfaceVariant),
-                        colorScheme,
+                    if (passage.quote.isNotEmpty)
+                      Text.rich(
+                        _marked(
+                          passage.quote,
+                          matched,
+                          AppTextStyle.footnote
+                              .of(context)
+                              .copyWith(color: colorScheme.onSurfaceVariant),
+                          colorScheme,
+                        ),
                       ),
-                    ),
                     Row(
                       spacing: 6,
                       children: [

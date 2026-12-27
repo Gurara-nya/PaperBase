@@ -157,6 +157,7 @@ class AppSettings {
     this.aiBaseUrl = defaultAiBaseUrl,
     this.aiModel = defaultAiModel,
     this.aiQaModel = '',
+    this.qaPageImages = true,
     this.qaThinkingLevel = AiThinkingLevel.medium,
     this.translateThinkingLevel = AiThinkingLevel.off,
     this.aiVoiceModel = defaultAiVoiceModel,
@@ -218,6 +219,7 @@ class AppSettings {
     aiBaseUrl: json.str('aiBaseUrl', defaultAiBaseUrl),
     aiModel: json.str('aiModel', defaultAiModel),
     aiQaModel: json.str('aiQaModel'),
+    qaPageImages: json.flag('qaPageImages', true),
     qaThinkingLevel: json.choice(
       'qaThinkingLevel',
       AiThinkingLevel.values,
@@ -310,6 +312,7 @@ class AppSettings {
 
   /// Optional dedicated model for Q&A (empty = reuse [aiModel]).
   final String aiQaModel;
+  final bool qaPageImages;
   final AiThinkingLevel qaThinkingLevel;
   final AiThinkingLevel translateThinkingLevel;
   final String aiVoiceModel;
@@ -361,6 +364,7 @@ class AppSettings {
     String? aiBaseUrl,
     String? aiModel,
     String? aiQaModel,
+    bool? qaPageImages,
     AiThinkingLevel? qaThinkingLevel,
     AiThinkingLevel? translateThinkingLevel,
     String? aiVoiceModel,
@@ -407,6 +411,7 @@ class AppSettings {
     aiBaseUrl: aiBaseUrl ?? this.aiBaseUrl,
     aiModel: aiModel ?? this.aiModel,
     aiQaModel: aiQaModel ?? this.aiQaModel,
+    qaPageImages: qaPageImages ?? this.qaPageImages,
     qaThinkingLevel: qaThinkingLevel ?? this.qaThinkingLevel,
     translateThinkingLevel:
         translateThinkingLevel ?? this.translateThinkingLevel,
@@ -457,6 +462,7 @@ class AppSettings {
     'aiBaseUrl': aiBaseUrl,
     'aiModel': aiModel,
     'aiQaModel': aiQaModel,
+    'qaPageImages': qaPageImages,
     'qaThinkingLevel': qaThinkingLevel.name,
     'translateThinkingLevel': translateThinkingLevel.name,
     'aiVoiceModel': aiVoiceModel,

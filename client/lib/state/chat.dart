@@ -7,13 +7,13 @@ import '../data/knowledge_search.dart';
 import '../data/local_backend.dart';
 import '../data/nas_http.dart';
 import '../data/openai_service.dart';
-import '../data/paper_reading.dart';
 import '../data/reading_answer.dart';
 import '../model/model.dart';
 import 'ai_state.dart';
 import 'base.dart';
 import 'library.dart';
 import 'nas_sync.dart';
+import 'reading_access.dart';
 import 'work.dart' show knowledgeRevisionProvider;
 
 /// A question put to a paper and what came back so far (persisted in
@@ -131,22 +131,21 @@ class ChatNotifier extends Notifier<List<ChatTurn>> {
     try {
       if (useAi) {
         final backend = ref.read(backendProvider);
-        final nas =
-            !paper.demo && settings.nasEnabled && settings.hasNasEndpoint
-            ? ref.read(nasHttpClientProvider)
-            : null;
-        final document = backend is LocalBackend
-            ? await PaperReading.load(paper, backend, nas)
-            : null;
-        if (!ref.mounted) return;
         final service = ref.read(openAiServiceProvider);
-        if (document != null) {
+        if (backend is LocalBackend &&
+            (paper.hasFile || backend.hasPreparedText(paper.id))) {
+          final hits = await KnowledgeSearch.of(backend.knowledge)
+              .answersOf(paper.id, cleanQ, limit: 3);
+          if (!ref.mounted) return;
+          final access = readingAccess(ref, backend, [
+            paper,
+          ], seed: hits.map((hit) => hit.passage));
           final related = state.reversed
               .skip(1)
               .take(1)
               .expand((t) => t.passages);
           await for (final update in streamReadingAnswer(
-            documents: [document],
+            access: access,
             question: cleanQ,
             priorTurns: priorTurns,
             service: service,

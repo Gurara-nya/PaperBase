@@ -7,7 +7,6 @@ import '../data/backend.dart';
 import '../data/importer.dart' show newId;
 import '../data/local_backend.dart';
 import '../data/openai_service.dart';
-import '../data/paper_reading.dart';
 import '../data/reading_answer.dart';
 import '../model/model.dart';
 import '../widgets/academic_markdown.dart';
@@ -15,6 +14,7 @@ import 'ai_state.dart';
 import 'base.dart';
 import 'library.dart';
 import 'nas_sync.dart';
+import 'reading_access.dart';
 import 'work.dart' show knowledgeRevisionProvider;
 
 @immutable
@@ -223,35 +223,15 @@ class KnowledgeQaNotifier extends Notifier<List<KnowledgeQaTurn>> {
       }
       final scope = (named.isEmpty ? eligible : named).map((p) => p.id).toSet();
       final service = ref.read(openAiServiceProvider);
-      final docs = <PaperReading>[];
-      // An explicitly scoped comparison may read the named documents. Never
-      // silently send the full library or bypass collection/kind filters.
-      if (backend is LocalBackend &&
+      List<AcademicCitation> citations = const [];
+      final explicit =
+          backend is LocalBackend &&
           kinds.isEmpty &&
           named.isNotEmpty &&
-          named.length <= 3) {
-        final nas = settings.nasEnabled && settings.hasNasEndpoint
-            ? ref.read(nasHttpClientProvider)
-            : null;
-        final loaded = await Future.wait([
-          for (final paper in named) PaperReading.load(paper, backend, nas),
-        ]);
-        if (!ref.mounted || gen != _gen) return;
-        if (loaded.every((d) => d != null)) docs.addAll(loaded.nonNulls);
-      }
-      late final Stream<ReadingAnswer> stream;
-      if (docs.isNotEmpty) {
-        stream = streamReadingAnswer(
-          documents: docs,
-          question: question,
-          priorTurns: priorTurns,
-          service: service,
-          endpoint: endpoint,
-          thinkingLevel: settings.qaThinkingLevel,
-          related: lastPriorCitations.take(8).map((c) => c.passage),
-        );
-      } else {
-        final citations = await _collectCrossPaperEvidence(
+          named.length <= 3 &&
+          named.any((p) => p.hasFile || backend.hasPreparedText(p.id));
+      if (!explicit) {
+        citations = await _collectCrossPaperEvidence(
           question: question,
           collections: collections,
           kinds: kinds,
@@ -274,7 +254,38 @@ class KnowledgeQaNotifier extends Notifier<List<KnowledgeQaTurn>> {
           );
           return;
         }
-
+      }
+      // Unscoped questions stay within papers cited by the ranked search.
+      final matched = {for (final c in citations) c.passage.paperId};
+      final papers = explicit
+          ? named
+          : [
+              for (final p in eligible)
+                if (matched.contains(p.id)) p,
+            ];
+      final useTools =
+          backend is LocalBackend &&
+          kinds.isEmpty &&
+          papers.isNotEmpty &&
+          papers.any((p) => p.hasFile || backend.hasPreparedText(p.id));
+      late final Stream<ReadingAnswer> stream;
+      if (useTools) {
+        final access = readingAccess(
+          ref,
+          backend,
+          papers,
+          seed: citations.map((c) => c.passage),
+        );
+        stream = streamReadingAnswer(
+          access: access,
+          question: question,
+          priorTurns: priorTurns,
+          service: service,
+          endpoint: endpoint,
+          thinkingLevel: settings.qaThinkingLevel,
+          related: lastPriorCitations.take(8).map((c) => c.passage),
+        );
+      } else {
         updateTurn((t) => t.copyWith(citations: citations));
 
         final messages = PaperQaPrompt.buildLibraryMessages(
@@ -316,7 +327,7 @@ class KnowledgeQaNotifier extends Notifier<List<KnowledgeQaTurn>> {
               modelLabel: update.coverage.isEmpty
                   ? null
                   : '$modelBadge · ${update.coverage}',
-              citations: docs.isEmpty
+              citations: !useTools
                   ? null
                   : [
                       for (final (i, p) in update.passages.indexed)
@@ -373,7 +384,7 @@ class KnowledgeQaNotifier extends Notifier<List<KnowledgeQaTurn>> {
     ];
   }
 
-  /// Collects up to 12 diverse, verbatim-grounded cross-paper citations from:
+  /// Collects up to 12 cross-paper citations as initial search results:
   /// 1. Reconstructed `KnowledgeBase` (`items` + `claims` evidence), AND
   /// 2. Live NAS SQLite FTS5 `paper_pages_fts` (when online) for deep full-text recall.
   Future<List<AcademicCitation>> _collectCrossPaperEvidence({

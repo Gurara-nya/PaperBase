@@ -224,7 +224,7 @@ class _Starters extends ConsumerWidget {
           children: [
             GlyphIcon(PaperGlyphs.chat, size: 28, color: color.opacity60),
             Text(
-              hasKey ? '提问时会把这篇论文的可读正文发给 $qaModel。长文按问题选段，点击回答中的引用可回到原文。' : '回答从这篇论文已整理的知识里挑选，并附上原句。\n填入全局 ChatGPT / OpenAI API Key 后可开启 AI 多轮深度问答。',
+              hasKey ? '$qaModel 会按需查阅这篇论文。${ref.watch(settingsProvider.select((s)=>s.qaPageImages)) ? "遇到公式和图表时可以查看 PDF 原页。" : "已关闭原图查阅，仅使用文字。"}点击引用可回到原文。' : '回答从这篇论文已整理的知识里挑选，并附上原句。\n填入全局 ChatGPT / OpenAI API Key 后可开启 AI 多轮深度问答。',
               textAlign: TextAlign.center,
               style: AppTextStyle.footnote.of(context).copyWith(color: color),
             ),
@@ -346,7 +346,7 @@ class _Turn extends ConsumerWidget {
                             Flexible(
                               child: Text(
                                 turn.coverage.isNotEmpty
-                                    ? '${turn.coverage} · 正在回答…'
+                                    ? turn.coverage
                                     : '在这篇论文里找依据…',
                                 style: AppTextStyle.footnote
                                     .of(context)

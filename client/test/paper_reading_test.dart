@@ -41,9 +41,11 @@ class _Model extends OpenAiService {
   bool rejectLong = false;
 
   @override
-  Stream<String> streamChat({
+  Stream<String> streamCompletion({
     required OpenAiEndpoint endpoint,
-    required List<Map<String, String>> messages,
+    required List<Map<String, Object?>> messages,
+    List<Map<String, Object?>> tools = const [],
+    ToolCallBuffer? toolCalls,
     bool fastNoReasoning = false,
     AiThinkingLevel thinkingLevel = AiThinkingLevel.auto,
   }) async* {
@@ -55,6 +57,19 @@ class _Model extends OpenAiService {
         'context_length_exceeded',
         statusCode: 400,
       );
+    }
+    if (tools.isNotEmpty && messages.last['role'] != 'tool') {
+      toolCalls!.add([
+        {
+          'index': 0,
+          'id': 'located',
+          'function': {
+            'name': 'read_pages',
+            'arguments': '{"paper_id":"Q42","pages":[5]}',
+          },
+        },
+      ]);
+      return;
     }
     final match = RegExp(r'\[(\d+)\] \(第 5 页\)').firstMatch(prompt);
     if (match == null) {
@@ -124,7 +139,7 @@ void main() {
     return state;
   }
 
-  test('a Chinese question on a remote English PDF with no knowledge hits gets all pages, then uses its offline copy', () async {
+  test('a Chinese question on a remote English PDF with no knowledge hits reads only requested pages, then uses its offline copy', () async {
     final nas = _Nas(pages);
     final model = _Model();
     final state = await setup(nas, model);
@@ -134,11 +149,12 @@ void main() {
     expect(answer.error, isEmpty);
     expect(nas.calls, 1);
     for (final page in pages) {
-      expect(model.prompts.single, contains(page));
+      expect(model.prompts.first, isNot(contains(page)));
+      expect(model.prompts.last.contains(page), page == pages[4]);
     }
-    expect(model.prompts.single, isNot(contains('待补全文')));
+    expect(model.prompts.first, isNot(contains('待补全文')));
     expect(answer.answer, '参考方法 [1]');
-    expect(answer.actor, contains('全文 23 页'));
+    expect(answer.actor, contains('正文 第 5 页'));
     final saved = state.read(paperQaProvider('Q42')).single;
     expect(saved.passages.single.page, 5);
     expect(saved.passages.single.quote, pages[4]);
@@ -167,9 +183,10 @@ void main() {
     expect(turn.citations.single.passage.page, 5);
     expect(turn.citations.single.paper?.id, 'Q42');
     await qa.ask('这篇还讲了什么？');
-    expect(model.prompts.last, contains(pages[22]));
+    expect(model.prompts.last, contains(pages[4]));
+    expect(model.prompts.last, isNot(contains(pages[22])));
     expect(nas.calls, 1);
-    expect(model.prompts.length, 2);
+    expect(model.prompts.length, 4);
   });
 
   test('a local PDF is extracted once without querying NAS or waiting for knowledge', () async {
@@ -178,7 +195,7 @@ void main() {
     final state = await setup(nas, model, local: true);
     await state.read(chatProvider('Q42').notifier).ask(question);
     expect(nas.calls, 0);
-    expect(model.prompts.single, contains(pages[4]));
+    expect(model.prompts.last, contains(pages[4]));
     expect(
       await textCacheFile(state.read(storeProvider), 'Q42').readAsString(),
       formatPagesText(pages),
@@ -195,11 +212,11 @@ void main() {
     final state = await setup(nas, model);
     await state.read(chatProvider('Q42').notifier).ask('解释第 5 页');
     expect(model.prompts.length, 2);
-    expect(model.prompts.first.length, greaterThan(60000));
+    expect(model.prompts.first.length, lessThan(3500));
     expect(model.prompts.last.length, lessThan(19000));
     expect(model.prompts.last, contains('Page 5.'));
     final turn = state.read(chatProvider('Q42')).single;
-    expect(turn.actor, contains('正文选段'));
+    expect(turn.actor, contains('文字选段'));
     expect(turn.answer, '参考方法 [1]');
     expect(turn.passages.single.page, 5);
   });
@@ -213,7 +230,7 @@ void main() {
     final state = await setup(_Nas(data), model);
     await state.read(chatProvider('Q42').notifier).ask(question);
     final turn = state.read(chatProvider('Q42')).single;
-    expect(turn.actor, contains('2/23 页'));
+    expect(turn.actor, contains('正文 第 5 页'));
     expect(turn.passages.single.page, 5);
     expect(parsePagesText('=== 第 9999999999 页 ===\nMalformed'), isEmpty);
   });
@@ -223,8 +240,8 @@ void main() {
     final state = await setup(_Nas(['', '', ' ']), model);
     await state.read(chatProvider('Q42').notifier).ask(question);
     expect(state.read(chatProvider('Q42')).single.actor, contains('仅题录'));
-    expect(model.prompts.single, isNot(contains('待补全文')));
-    expect(model.prompts.single, isNot(contains('提示用户先提取全文')));
+    expect(model.prompts.first, isNot(contains('待补全文')));
+    expect(model.prompts.last, isNot(contains('提示用户先提取全文')));
   });
 
   test('compact citations stay anchored, without rewriting formulas, code or links', () {

@@ -49,7 +49,10 @@ String notesMarkdown(
       '',
       qa.answer,
       for (final (idx, p) in qa.passages.indexed)
-        '- [${idx + 1}] 第 ${p.page} 页：「${p.quote}」',
+        if(p.quote.isEmpty)
+          '- [${idx + 1}] 第 ${p.page} 页 · ${p.section.isEmpty ? "PDF 原页" : p.section}'
+        else
+          '- [${idx + 1}] 第 ${p.page} 页：「${p.quote}」',
     ],
   ],
   '',

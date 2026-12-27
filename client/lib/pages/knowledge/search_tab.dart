@@ -695,7 +695,7 @@ class _KnowledgeQaTurnCardState extends ConsumerState<_KnowledgeQaTurnCard> {
                         ),
                       ),
                     ChangingText(
-                      '${turn.citations.length} 段原文 · ${relativeTime(turn.createdAt)}',
+                      '${turn.citations.length} ${turn.citations.any((c)=>c.passage.quote.isEmpty)?"条依据":"段原文"} · ${relativeTime(turn.createdAt)}',
                       style: AppTextStyle.caption2
                           .of(context)
                           .toTabular

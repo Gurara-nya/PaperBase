@@ -86,7 +86,7 @@ class Plate extends StatelessWidget {
     return DecoratedBox(
       decoration: ShapeDecoration(
         color: level.colorOf(colorScheme),
-        shape: radius == null ? AppShape.full : AppShape.all(radius),
+        shape: radius == null ? const StadiumBorder() : AppShape.all(radius),
         shadows: _shadows,
       ),
       child: content,

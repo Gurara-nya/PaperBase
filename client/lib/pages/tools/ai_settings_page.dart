@@ -522,6 +522,19 @@ class _AiSettingsPageState extends ConsumerState<AiSettingsPage> {
             ],
           ),
           generateSection(
+            title: '问答查阅权限',
+            footer: '问答模型按需检索段落和分页文字。开启后，它还可以请求原页查看公式、图表或扫描内容。只把所选页面图片发送给当前模型服务，可能额外消耗额度。图片不写入问答记录。',
+            items: [
+              ListItem.toggle(
+                leading: const GlyphIcon(PaperGlyphs.openBook),
+                title: const Text('允许查看 PDF 原页'),
+                subtitle: Text(settings.qaPageImages ? '每次提问最多 3 张，仅限本轮相关论文' : '仅提供文字依据'),
+                value: settings.qaPageImages,
+                onChanged: (on) => ref.read(settingsProvider.notifier).change((s)=>s.copyWith(qaPageImages:on)),
+              ),
+            ],
+          ),
+          generateSection(
             title: 'AI 学术翻译（Lumina PDF 同源方案）',
             footer:
                 '阅读 PDF 时选中任意英文句子或单个术语，点悬浮栏“翻译”即可在侧栏流式输出；开启“划词即译”后，选中文字会自动在侧栏实时翻译。单个短词自动切换为学术词典模式（含音标与多义项）。',

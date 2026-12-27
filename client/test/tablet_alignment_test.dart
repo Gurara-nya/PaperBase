@@ -102,13 +102,14 @@ void _library(WidgetTester tester, {bool grid = false}) {
     expect(first.right, closeTo(top.right, .5));
     expect(second.top - first.bottom, closeTo(12, .5));
   }
-  expect(tester.widget<Plate>(plate).radius, 20);
+  expect(tester.widget<Plate>(plate).radius, isNull);
+  expect(top.height, closeTo(56, .5));
   expect(chip.top - top.top, closeTo(6, .5));
   expect(chip.left - top.left, closeTo(6, .5));
   expect(top.bottom - chip.bottom, closeTo(6, .5));
   expect(chip.height, greaterThanOrEqualTo(44));
   final fill = tester.widget<PressSurface>(_inside(CountChip, PressSurface));
-  expect(fill.shape, AppShape.all(14));
+  expect(fill.shape, const StadiumBorder());
 }
 
 void main() {
@@ -150,7 +151,7 @@ void main() {
     expect(tester.getRect(app.named('添加论文')).right, closeTo(card.right, .5));
   });
   testWidgets(
-    'rail and filter surfaces have matching corners and concentric insets',
+    'rail and capsule filters share the same top and selection height',
     (tester) async {
       final app = await _open(tester);
       final rail = _inside(TabletNavigation, FloatingNavigationBar);
@@ -271,6 +272,95 @@ void main() {
       _home(tester, app);
     },
   );
+  for (final glass in [GlassLook.clear, GlassLook.frosted, GlassLook.opaque]) {
+    testWidgets(
+      'filter ends stay round during selection and scrolling ($glass)',
+      (tester) async {
+        // Force overflow so the end mask is exercised with scrolled content.
+        final app = await _open(
+          tester,
+          glass: glass,
+          size: const Size(910, 740),
+        );
+        await app.go(AppTab.library);
+        final strip = find.byType(ChipStrip);
+        final plate = _inside(ChipStrip, Plate);
+        final bounds = tester.getRect(plate);
+        expect(tester.widget<Plate>(plate).radius, isNull);
+        if (glass == GlassLook.opaque) {
+          final paint = tester.widget<DecoratedBox>(
+            _inside(Plate, DecoratedBox),
+          );
+          final border = (paint.decoration as ShapeDecoration).shape;
+          expect(border, const StadiumBorder());
+        } else {
+          final pane = tester.widget<LiquidGlass>(
+            _inside(ChipStrip, LiquidGlass),
+          );
+          expect(pane.borderRadius, isNull);
+        }
+        final clip = find.descendant(
+          of: strip,
+          matching: find.byWidgetPredicate(
+            (w) =>
+                w is ClipRRect &&
+                w.borderRadius == AppRadius.full &&
+                w.child is ShaderMask,
+          ),
+        );
+        expect(clip, findsOneWidget);
+        final row = tester.getRect(clip);
+        expect(row.top, closeTo(bounds.top + 6, .5));
+        expect(row.height, closeTo(44, .5));
+        final chips = find.descendant(
+          of: strip,
+          matching: find.byType(CountChip),
+        );
+        expect(chips.evaluate().length, greaterThan(5));
+        void checkEnds() {
+          for (final element
+              in find
+                  .descendant(of: chips, matching: find.byType(PressSurface))
+                  .evaluate()) {
+            final surface = element.widget as PressSurface;
+            final rect = Offset.zero & element.size!;
+            expect(surface.shape, const StadiumBorder());
+            final outline = surface.shape.getOuterPath(rect);
+            for (final x in [1.0, rect.width - 1]) {
+              expect(outline.contains(Offset(x, rect.height / 2)), isTrue);
+              expect(outline.contains(Offset(x, rect.height / 4)), isFalse);
+              expect(outline.contains(Offset(x, rect.height * 3 / 4)), isFalse);
+            }
+          }
+          expect(tester.getRect(plate), bounds);
+        }
+
+        checkEnds();
+        await tester.tap(chips.at(1));
+        await app.run(80);
+        checkEnds();
+        await app.run(680);
+        expect(tester.widget<CountChip>(chips.at(1)).selected, isTrue);
+        await tester.tap(chips.first);
+        await app.run(680);
+        expect(tester.widget<CountChip>(chips.first).selected, isTrue);
+        final scroll = _inside(ChipStrip, SingleChildScrollView);
+        expect(
+          tester
+              .widget<SingleChildScrollView>(scroll)
+              .controller!
+              .position
+              .maxScrollExtent,
+          greaterThan(0),
+        );
+        await tester.drag(clip, const Offset(-480, 0));
+        await app.run(950);
+        expect(tester.getRect(chips.first).left, lessThan(row.left));
+        checkEnds();
+      },
+    );
+  }
+
   testWidgets('library rail, filters, list and grid have a single rhythm', (
     tester,
   ) async {

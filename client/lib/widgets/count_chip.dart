@@ -49,9 +49,7 @@ class CountChip extends StatelessWidget {
             colorScheme.primary,
             share,
           )!,
-          shape: isBare
-              ? AppShape.all(ReadingLayout.insetRadius)
-              : AppShape.full,
+          shape: isBare ? const StadiumBorder() : AppShape.full,
           minimum: isBare
               ? const BoxConstraints(minHeight: listRowMinHeight)
               : const BoxConstraints(),

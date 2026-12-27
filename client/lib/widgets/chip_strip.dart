@@ -28,7 +28,8 @@ class ChipStrip extends StatelessWidget {
     child: Align(
       alignment: AlignmentDirectional.centerStart,
       child: Plate(
-        radius: ReadingLayout.cardRadius,
+        // The plate and its inset scroll clip share concentric end caps.
+        radius: null,
         padding: const EdgeInsets.all(_edge),
         child: Row(
           mainAxisSize: MainAxisSize.max,
@@ -115,8 +116,8 @@ class _SideScrollState extends State<_SideScroll> {
   @override
   Widget build(BuildContext context) => Listener(
     onPointerSignal: _handleSignal,
-    child: ClipRSuperellipse(
-      borderRadius: BorderRadius.circular(ReadingLayout.insetRadius),
+    child: ClipRRect(
+      borderRadius: AppRadius.full,
       child: ShaderMask(
         blendMode: BlendMode.dstIn,
         shaderCallback: _ends,
