@@ -80,5 +80,11 @@ markup annotations in client/lib/data/lumina_bridge.dart). Android and macOS
 OS-level file-open and share-sheet handling in client/android and client/macos
 follows the patterns established in Lumina PDF.
 
+Math rendering
+--------------
+PaperBase uses flutter_math_fork 0.7.4 (Apache-2.0) for local TeX layout.
+https://github.com/simpleclub/flutter_math
+KaTeX font assets are included by the package. See docs/KaTeX-LICENSE.txt.
+
 The other packages are listed in client/pubspec.yaml. Each comes with its own
 license, which the app shows under Tools > About.

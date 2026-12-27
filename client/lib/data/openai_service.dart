@@ -250,6 +250,9 @@ abstract final class TranslationPrompt {
 /// Prompt builder for citation-grounded academic Q&A over a single paper or
 /// across multiple retrieved library papers.
 abstract final class PaperQaPrompt {
+  static const _equations = r'公式使用 LaTeX。行内用 \( … \)，独立公式用 \[ … \]。'
+      r'多行推导可用 aligned 环境。把文献引用编号放在公式外，保留变量的上下标、单位和有效数字。';
+
   static List<Map<String, String>> buildPaperMessages({
     required Paper paper,
     required String question,
@@ -264,6 +267,7 @@ abstract final class PaperQaPrompt {
       ..writeln('1. 默认使用清晰、专业的简体中文回答（除非用户明确用其他语言提问）；保留关键公式符号、物理量与原始实验数值。')
       ..writeln('2. 凡引用或归纳自下方某条原文依据的事实、方法、数值或结论，必须在句末标注对应的方括号编号，例如 `[1]` 或 `[1][3]`（不要编造不存在的编号）。')
       ..writeln('3. 若所给依据足以回答部分问题，请先给出有依据支撑的精确结论，再坦诚说明哪些细节在当前检索到的段落中未提及，绝不臆造实验数据。')
+      ..writeln(_equations)
       ..writeln()
       ..writeln('【论文信息】')
       ..writeln('- 标题：${paper.title}')
@@ -324,6 +328,7 @@ abstract final class PaperQaPrompt {
       ..writeln('1. 使用清晰的学术 Markdown 排版（合理使用小标题 `###`、要点列表 `-`、关键物理量与结论 **加粗**，必要时用 Markdown 表格对比不同文献工况与结果）。')
       ..writeln('2. 凡引用自下方证据的事实、工况、公式或数值，必须在句末严格标注独立的方括号编号，例如 `[1]` 或 `[1][3]`（只使用下方实际提供的编号，严禁编造编号或数据）。')
       ..writeln('3. 明确指出不同文献的燃料/工质种类、实验或数值前提、一致结论以及适用边界或分歧；若当前检索证据未覆盖某一方面，请坦诚说明。')
+      ..writeln(_equations)
       ..writeln()
       ..writeln('【跨文献原文证据列表】');
     for (final h in hits) {

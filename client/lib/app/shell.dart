@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,6 +15,7 @@ import '../pages/review/review_page.dart';
 import '../pages/tools/tools_page.dart';
 import '../state/state.dart';
 import '../ui/ui.dart';
+import '../widgets/tablet_navigation.dart';
 import 'drop_import.dart';
 
 const _maxRailWidth = 840.0;
@@ -167,31 +169,40 @@ class _Sidebar extends ConsumerWidget {
     final expanded = ref.watch(
       settingsProvider.select((state) => state.sidebarExpanded),
     );
+    final tablet =
+        defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS;
+    void toggle() => ref
+        .read(settingsProvider.notifier)
+        .change(
+          (state) => state.copyWith(sidebarExpanded: !state.sidebarExpanded),
+        );
     return Surface(
       color: context.colorScheme.chromeSurface,
       shape: BorderDirectional(end: Divider.createBorderSide(context)),
       child: MediaQuery.removePadding(
         context: context,
         removeRight: true,
-        child: NavigationSidebar(
-          destinations: [
-            for (final tab in AppTab.primary)
-              SidebarDestination(glyph: tab.glyph, label: tab.label),
-          ],
-          selectedIndex: tab.primaryIndex,
-          expanded: canExpand && expanded,
-          onSelected: onSelected,
-          onToggle: canExpand
-              ? () => ref
-                    .read(settingsProvider.notifier)
-                    .change(
-                      (state) => state.copyWith(
-                        sidebarExpanded: !state.sidebarExpanded,
-                      ),
-                    )
-              : null,
-          windowControls: Platform.isMacOS ? const Size(78, 4) : Size.zero,
-        ),
+        child: tablet
+            ? TabletNavigation(
+                selected: tab.primaryIndex,
+                expanded: canExpand && expanded,
+                onSelected: onSelected,
+                onToggle: canExpand ? toggle : null,
+              )
+            : NavigationSidebar(
+                destinations: [
+                  for (final tab in AppTab.primary)
+                    SidebarDestination(glyph: tab.glyph, label: tab.label),
+                ],
+                selectedIndex: tab.primaryIndex,
+                expanded: canExpand && expanded,
+                onSelected: onSelected,
+                onToggle: canExpand ? toggle : null,
+                windowControls: Platform.isMacOS
+                    ? const Size(78, 4)
+                    : Size.zero,
+              ),
       ),
     );
   }

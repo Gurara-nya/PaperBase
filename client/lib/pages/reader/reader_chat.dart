@@ -10,6 +10,7 @@ import '../../model/model.dart';
 import '../../state/state.dart';
 import '../../ui/ui.dart';
 import '../../widgets/academic_markdown.dart';
+import '../../widgets/answer_timeline.dart';
 import '../../widgets/ai_quick_bar.dart';
 import '../../widgets/blocks.dart';
 import '../../widgets/marks.dart';
@@ -35,6 +36,7 @@ class ReaderChat extends ConsumerStatefulWidget {
 class _ReaderChatState extends ConsumerState<ReaderChat> {
   late final _controller = TextEditingController(text: _quoted(widget.draft));
   final _focus = FocusNode(debugLabel: 'chat');
+  final _scroll = ScrollController();
 
   static String _quoted(String draft) =>
       draft.isEmpty ? '' : '“$draft”这句话是什么意思？';
@@ -50,6 +52,7 @@ class _ReaderChatState extends ConsumerState<ReaderChat> {
 
   @override
   void dispose() {
+    _scroll.dispose();
     _controller.dispose();
     _focus.dispose();
     super.dispose();
@@ -76,20 +79,23 @@ class _ReaderChatState extends ConsumerState<ReaderChat> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              // From the foot up, so what is being written stays in view.
-              ListView.builder(
-                reverse: true,
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                itemCount: turns.length,
-                itemBuilder: (context, index) {
-                  final at = turns.length - 1 - index;
-                  final turn = turns[at];
-                  return _Turn(
-                    key: ValueKey(turn.id.isEmpty ? at : turn.id),
-                    paperId: widget.paper.id,
-                    turn: turn,
-                  );
-                },
+              AnswerTimeline(
+                key: ValueKey(widget.paper.id),
+                controller: _scroll,
+                active: turns.isNotEmpty,
+                child: ListView.builder(
+                  controller: _scroll,
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                  itemCount: turns.length,
+                  itemBuilder: (context, at) {
+                    final turn = turns[at];
+                    return _Turn(
+                      key: ValueKey(turn.id.isEmpty ? at : turn.id),
+                      paperId: widget.paper.id,
+                      turn: turn,
+                    );
+                  },
+                ),
               ),
               SpringFade(
                 visible: turns.isEmpty,
@@ -136,7 +142,9 @@ class _ReaderChatState extends ConsumerState<ReaderChat> {
                               alignment: AlignmentDirectional.centerStart,
                               heightFactor: 1,
                               child: Padding(
-                                padding: const EdgeInsets.symmetric(vertical: 8),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 8,
+                                ),
                                 child: SpringSize(
                                   child: CallbackShortcuts(
                                     bindings: {
@@ -149,10 +157,13 @@ class _ReaderChatState extends ConsumerState<ReaderChat> {
                                       focusNode: _focus,
                                       minLines: 1,
                                       maxLines: 5,
-                                      style: AppTextStyle.subheadline.of(context),
-                                      decoration: const InputDecoration.collapsed(
-                                        hintText: '问这篇论文（支持语音输入）',
+                                      style: AppTextStyle.subheadline.of(
+                                        context,
                                       ),
+                                      decoration:
+                                          const InputDecoration.collapsed(
+                                            hintText: '问这篇论文（支持语音输入）',
+                                          ),
                                     ),
                                   ),
                                 ),
@@ -203,9 +214,7 @@ class _Starters extends ConsumerWidget {
           children: [
             GlyphIcon(PaperGlyphs.chat, size: 28, color: color.opacity60),
             Text(
-              hasKey
-                  ? '已启用全局 AI 深度问答（$qaModel），基于本文原文依据流式作答并附页码引句。'
-                  : '回答从这篇论文已整理的知识里挑选，并附上原句。\n填入全局 ChatGPT / OpenAI API Key 后可开启 AI 多轮深度问答。',
+              hasKey ? '已启用全局 AI 深度问答（$qaModel），基于本文原文依据流式作答并附页码引句。' : '回答从这篇论文已整理的知识里挑选，并附上原句。\n填入全局 ChatGPT / OpenAI API Key 后可开启 AI 多轮深度问答。',
               textAlign: TextAlign.center,
               style: AppTextStyle.footnote.of(context).copyWith(color: color),
             ),
@@ -247,11 +256,7 @@ class _Turn extends ConsumerWidget {
     final canManage = turn.done && turn.id.isNotEmpty && turn.error.isEmpty;
     final citations = <int, AcademicCitation>{
       for (final (idx, p) in turn.passages.indexed)
-        idx + 1: AcademicCitation(
-          index: idx + 1,
-          passage: p,
-          paper: paper,
-        ),
+        idx + 1: AcademicCitation(index: idx + 1, passage: p, paper: paper),
     };
     final citedSet = extractCitedIndices(
       turn.answer,
@@ -278,136 +283,153 @@ class _Turn extends ConsumerWidget {
             ]
           : const [],
       child: SpringBuilder(
-      from: 0,
-      value: 1,
-      spring: Springs.layout,
-      builder: (context, value, child) => Opacity(
-        opacity: value.clamp(0, 1),
-        child: Transform.translate(
-          offset: Offset(0, 18 * (1 - value)),
-          child: child,
+        from: 0,
+        value: 1,
+        spring: Springs.layout,
+        builder: (context, value, child) => Opacity(
+          opacity: value.clamp(0, 1),
+          child: Transform.translate(
+            offset: Offset(0, 18 * (1 - value)),
+            child: child,
+          ),
         ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.only(top: 14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 8,
-          children: [
-            Align(
-              alignment: Alignment.centerRight,
-              child: Container(
-                margin: const EdgeInsets.only(left: 40),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 9,
-                ),
-                decoration: ShapeDecoration(
-                  color: colorScheme.primary,
-                  shape: AppShape.all(18),
-                ),
-                child: Text(
-                  turn.question,
-                  style: AppTextStyle.subheadline
-                      .of(context)
-                      .copyWith(color: colorScheme.onPrimary),
+        child: Padding(
+          padding: const EdgeInsets.only(top: 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 8,
+            children: [
+              Align(
+                alignment: Alignment.centerRight,
+                child: Container(
+                  margin: const EdgeInsets.only(left: 40),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 9,
+                  ),
+                  decoration: ShapeDecoration(
+                    color: colorScheme.primary,
+                    shape: AppShape.all(18),
+                  ),
+                  child: SelectionArea(
+                    child: Text(
+                      turn.question,
+                      style: AppTextStyle.subheadline
+                          .of(context)
+                          .copyWith(color: colorScheme.onPrimary),
+                    ),
+                  ),
                 ),
               ),
-            ),
-            SpringSwap(
-              child: waiting
-                  ? Padding(
-                      key: const ValueKey('waiting'),
-                      padding: const EdgeInsets.all(6),
-                      child: Row(
-                        spacing: 8,
-                        children: [
-                          const SizedBox.square(
-                            dimension: 16,
-                            child: ActivityIndicator(),
-                          ),
-                          Text(
-                            '在这篇论文里找依据…',
-                            style: AppTextStyle.footnote
-                                .of(context)
-                                .copyWith(color: colorScheme.onSurfaceVariant),
-                          ),
-                        ],
-                      ),
-                    )
-                  : MotionColumn(
-                      key: const ValueKey('answer'),
-                      gap: 8,
-                      children: [
-                        Padding(
-                          key: const ValueKey('text'),
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
-                          child: turn.error.isNotEmpty
-                              ? SelectableText(
-                                  turn.error,
-                                  style: AppTextStyle.subheadline
-                                      .of(context)
-                                      .copyWith(color: colorScheme.error),
-                                )
-                              : AcademicMarkdown(
-                                  data: turn.answer,
-                                  citations: citations,
-                                  knownPapers: knownPapers,
-                                  namesPaperInBadge: false,
-                                ),
-                        ),
-                        if (turn.done)
-                          for (final (index, passage) in turn.passages.indexed)
-                            PassageTile(
-                              key: ValueKey(index),
-                              passage: passage,
-                              note: citedSet.contains(index + 1)
-                                  ? '✓ 已引用 [${index + 1}]'
-                                  : '参考依据 [${index + 1}]',
-                              namesPaper: false,
-                              level: SurfaceLevel.card,
+              SpringSwap(
+                child: waiting
+                    ? Padding(
+                        key: const ValueKey('waiting'),
+                        padding: const EdgeInsets.all(6),
+                        child: Row(
+                          spacing: 8,
+                          children: [
+                            const SizedBox.square(
+                              dimension: 16,
+                              child: ActivityIndicator(),
                             ),
-                        if (turn.done &&
-                            (turn.actor.isNotEmpty || turn.createdAt != null))
-                          Padding(
-                            key: const ValueKey('meta'),
-                            padding: const EdgeInsets.symmetric(horizontal: 4),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    [
-                                      if (turn.actor.isNotEmpty) turn.actor,
-                                      if (turn.createdAt != null)
-                                        relativeTime(turn.createdAt!),
-                                    ].join(' · '),
-                                    style: AppTextStyle.caption1
-                                        .of(context)
-                                        .toTabular
-                                        .copyWith(
-                                          color: colorScheme.onSurfaceVariant,
-                                        ),
+                            Text(
+                              '在这篇论文里找依据…',
+                              style: AppTextStyle.footnote
+                                  .of(context)
+                                  .copyWith(
+                                    color: colorScheme.onSurfaceVariant,
                                   ),
-                                ),
-                                if (turn.error.isEmpty && turn.answer.isNotEmpty)
-                                  TextAction(
-                                    '复制回答',
-                                    onPressed: () => unawaited(
-                                      copyText(
-                                        turn.answer,
-                                        message: '已复制 Markdown 回答',
-                                      ),
+                            ),
+                          ],
+                        ),
+                      )
+                    : MotionColumn(
+                        key: const ValueKey('answer'),
+                        gap: 8,
+                        children: [
+                          Padding(
+                            key: const ValueKey('text'),
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                            child: turn.error.isNotEmpty
+                                ? SelectableText(
+                                    turn.error,
+                                    style: AppTextStyle.subheadline
+                                        .of(context)
+                                        .copyWith(color: colorScheme.error),
+                                  )
+                                : AcademicMarkdown(
+                                    data: turn.answer,
+                                    citations: citations,
+                                    knownPapers: knownPapers,
+                                    namesPaperInBadge: false,
+                                  ),
+                          ),
+                          if (turn.passages.isNotEmpty)
+                            AnswerDetails(
+                              key: const ValueKey('passages'),
+                              label: '原文依据 · ${turn.passages.length} 条',
+                              child: MotionColumn(
+                                gap: 8,
+                                children: [
+                                  for (final (index, passage)
+                                      in turn.passages.indexed)
+                                    PassageTile(
+                                      key: ValueKey(index),
+                                      passage: passage,
+                                      note: citedSet.contains(index + 1)
+                                          ? '✓ 已引用 [${index + 1}]'
+                                          : '参考依据 [${index + 1}]',
+                                      namesPaper: false,
+                                      level: SurfaceLevel.card,
+                                    ),
+                                ],
+                              ),
+                            ),
+                          if (turn.done &&
+                              (turn.actor.isNotEmpty || turn.createdAt != null))
+                            Padding(
+                              key: const ValueKey('meta'),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      [
+                                        if (turn.actor.isNotEmpty) turn.actor,
+                                        if (turn.createdAt != null)
+                                          relativeTime(turn.createdAt!),
+                                      ].join(' · '),
+                                      style: AppTextStyle.caption1
+                                          .of(context)
+                                          .toTabular
+                                          .copyWith(
+                                            color: colorScheme.onSurfaceVariant,
+                                          ),
                                     ),
                                   ),
-                              ],
+                                  if (turn.error.isEmpty &&
+                                      turn.answer.isNotEmpty)
+                                    TextAction(
+                                      '复制回答',
+                                      onPressed: () => unawaited(
+                                        copyText(
+                                          turn.answer,
+                                          message: '已复制 Markdown 回答',
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
                             ),
-                          ),
-                      ],
-                    ),
-            ),
-          ],
+                        ],
+                      ),
+              ),
+            ],
+          ),
         ),
-      ),
       ),
     );
   }

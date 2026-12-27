@@ -349,6 +349,7 @@ void main() {
       unawaited(ai.requests.single.close());
       await app.run(900);
       expect(finished, 1);
+      await app.tap('已引用 2 条原文');
       expect(find.byType(AcademicCitationCard), findsNWidgets(2));
       ask('第二个问题');
       await app.run(900);

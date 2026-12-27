@@ -6,9 +6,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../app/messages.dart';
+import '../data/tex_syntax.dart';
 import '../model/model.dart';
 import '../state/library.dart';
 import '../ui/ui.dart';
+import 'academic_math.dart';
+import 'answer_selection.dart';
+import 'answer_timeline.dart';
 import 'blocks.dart';
 import 'open.dart';
 
@@ -77,10 +81,13 @@ class AcademicCitation {
 Set<int> extractCitedIndices(String markdown, {int maxIndex = 64}) {
   final out = <int>{};
   final bracketRe = RegExp(r'\[(\d{1,2}(?:\s*[,，、\-–—~]\s*\d{1,2})*)\]');
-  for (final m in bracketRe.allMatches(markdown)) {
-    final inner = m.group(1)!;
-    for (final n in _expandNumberSpec(inner, maxIndex: maxIndex)) {
-      out.add(n);
+  for (final part in academicParts(markdown)) {
+    if (part.math || part.codeLanguage != null) continue;
+    for (final m in bracketRe.allMatches(withoutInlineMathOrCode(part.text))) {
+      final inner = m.group(1)!;
+      for (final n in _expandNumberSpec(inner, maxIndex: maxIndex)) {
+        out.add(n);
+      }
     }
   }
   return out;
@@ -409,6 +416,7 @@ class AcademicMarkdown extends ConsumerStatefulWidget {
 
 class _AcademicMarkdownState extends ConsumerState<AcademicMarkdown> {
   final List<TapGestureRecognizer> _recognizers = [];
+  String? _selectedText;
 
   @override
   void dispose() {
@@ -457,19 +465,51 @@ class _AcademicMarkdownState extends ConsumerState<AcademicMarkdown> {
     }
     _recognizers.clear();
 
-    final blocks = _parseBlocks(widget.data);
+    final held = _selectedText;
+    final blocks = held != null && widget.data.startsWith(held)
+        ? [
+            ..._parseBlocks(held),
+            ..._parseBlocks(widget.data.substring(held.length)),
+          ]
+        : _parseBlocks(widget.data);
     if (blocks.isEmpty) {
       return const SizedBox.shrink();
     }
 
     final base =
         widget.baseStyle ??
-        AppTextStyle.subheadline.of(context).copyWith(height: 1.56);
+        AppTextStyle.callout.of(context).copyWith(height: 1.62);
 
-    return Column(
+    final interactive = Overlay.maybeOf(context) != null;
+    final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 8,
-      children: [for (final b in blocks) _buildBlock(context, b, base)],
+      spacing: 10,
+      children: [
+        for (final b in blocks)
+          if (interactive)
+            SelectionGroup(child: _buildBlock(context, b, base))
+          else
+            _buildBlock(context, b, base),
+      ],
+    );
+    if (!interactive) return content;
+    return SelectionArea(
+      onSelectionChanged: (selection) {
+        if ((selection?.plainText ?? '').isNotEmpty) {
+          AnswerTimeline.pause(context);
+          _selectedText ??= widget.data;
+        } else {
+          final held = _selectedText;
+          _selectedText = null;
+          if (held != null && held != widget.data) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) setState(() {});
+            });
+            WidgetsBinding.instance.ensureVisualUpdate();
+          }
+        }
+      },
+      child: SelectionGroup(separator: '\n\n', child: content),
     );
   }
 
@@ -561,7 +601,13 @@ class _AcademicMarkdownState extends ConsumerState<AcademicMarkdown> {
         );
 
       case _CodeBlock(:final language, :final code, :final isMath):
-        final display = isMath ? beautifyInlineLatex(code) : code;
+        if (isMath) {
+          return AcademicMath(
+            source: code,
+            style: AppTextStyle.headline.of(context),
+            display: true,
+          );
+        }
         return DecoratedBox(
           decoration: ShapeDecoration(
             color: SurfaceLevel.inset.colorOf(scheme),
@@ -573,25 +619,31 @@ class _AcademicMarkdownState extends ConsumerState<AcademicMarkdown> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: 4,
               children: [
-                Row(
-                  children: [
-                    Text(
-                      isMath ? '公式' : (language.isEmpty ? '代码' : language),
-                      style: AppTextStyle.caption2
-                          .of(context)
-                          .copyWith(color: scheme.onSurfaceVariant),
-                    ),
-                    const Spacer(),
-                    TextAction(
-                      '复制',
-                      onPressed: () => unawaited(copyText(code)),
-                    ),
-                  ],
+                SelectionContainer.disabled(
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          language.isEmpty ? '代码' : language,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTextStyle.caption2
+                              .of(context)
+                              .copyWith(color: scheme.onSurfaceVariant),
+                        ),
+                      ),
+                      TextAction(
+                        '复制',
+                        onPressed: () => unawaited(copyText(code)),
+                      ),
+                    ],
+                  ),
                 ),
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
-                  child: SelectableText(
-                    display,
+                  child: Text(
+                    code,
+                    softWrap: false,
                     style: _monoOf(context).copyWith(fontSize: 12.5),
                   ),
                 ),
@@ -601,6 +653,24 @@ class _AcademicMarkdownState extends ConsumerState<AcademicMarkdown> {
         );
 
       case _TableBlock(:final headers, :final rows):
+        // A TeX radical or matrix needs a real layout pass. Never ask it to
+        // predict its intrinsic width while measuring the rest of the table.
+        final formulaColumns = <int, TableColumnWidth>{};
+        for (final row in [headers, ...rows]) {
+          for (final (i, text) in row.indexed) {
+            if (text.contains(r'$') || text.contains(r'\(')) {
+              final size = MediaQuery.textScalerOf(context).scale(13);
+              final estimate = (38 + text.length * size * 0.42).clamp(
+                116.0,
+                280.0,
+              );
+              final old = formulaColumns[i];
+              if (old is! FixedColumnWidth || old.value < estimate) {
+                formulaColumns[i] = FixedColumnWidth(estimate);
+              }
+            }
+          }
+        }
         return SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: DecoratedBox(
@@ -611,6 +681,8 @@ class _AcademicMarkdownState extends ConsumerState<AcademicMarkdown> {
             child: Padding(
               padding: const EdgeInsets.all(6),
               child: Table(
+                columnWidths: formulaColumns,
+                defaultVerticalAlignment: TableCellVerticalAlignment.middle,
                 defaultColumnWidth: const IntrinsicColumnWidth(),
                 border: TableBorder(
                   horizontalInside: BorderSide(
@@ -692,8 +764,8 @@ class _AcademicMarkdownState extends ConsumerState<AcademicMarkdown> {
     r'(\*\*(.+?)\*\*)'
     r'|(__([^_\n]+?)__)'
     r'|(`([^`\n]+?)`)'
-    r'|(\$([^$\n]+?)\$)'
-    r'|(\\\((.+?)\\\))'
+    '|$inlineDollarPattern'
+    '|$inlineParenthesisPattern'
     r'|(\[([^\[\]\n]+?)\]\((https?://[^\s\)]+)\))'
     r'|(\[(\d{1,6}(?:\s*[,，、\-–—~]\s*\d{1,6})*)\])'
     r'|(\[([A-Za-z]{1,3}\d{2,3}[A-Za-z]?)\])'
@@ -708,7 +780,11 @@ class _AcademicMarkdownState extends ConsumerState<AcademicMarkdown> {
 
     for (final m in _inlineTokenRe.allMatches(text)) {
       if (m.start > cursor) {
-        children.add(TextSpan(text: text.substring(cursor, m.start)));
+        children.add(
+          TextSpan(
+            text: text.substring(cursor, m.start).replaceAll(r'\$', r'$'),
+          ),
+        );
       }
 
       if (m.group(2) != null || m.group(4) != null) {
@@ -722,36 +798,21 @@ class _AcademicMarkdownState extends ConsumerState<AcademicMarkdown> {
           ),
         );
       } else if (m.group(6) != null) {
-        // `inline code`
         children.add(
-          WidgetSpan(
-            alignment: PlaceholderAlignment.middle,
-            child: DecoratedBox(
-              decoration: ShapeDecoration(
-                color: SurfaceLevel.inset.colorOf(scheme),
-                shape: AppShape.all(6),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                child: Text(
-                  m.group(6)!,
-                  style: _monoOf(context)
-                      .copyWith(fontSize: (style.fontSize ?? 14) * 0.88),
-                ),
-              ),
+          TextSpan(
+            text: m.group(6),
+            style: _monoOf(context).copyWith(
+              fontSize: (style.fontSize ?? 14) * 0.9,
+              backgroundColor: SurfaceLevel.inset.colorOf(scheme),
             ),
           ),
         );
       } else if (m.group(8) != null || m.group(10) != null) {
-        // $inline math$ or \(inline math\)
-        final mathRaw = (m.group(8) ?? m.group(10))!;
+        final raw = (m.group(8) ?? m.group(10))!.trim();
         children.add(
-          TextSpan(
-            text: beautifyInlineLatex(mathRaw),
-            style: style.copyWith(
-              fontWeight: FontWeight.w600,
-              color: scheme.onSurface,
-            ),
+          WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: AcademicMath(source: raw, style: style),
           ),
         );
       } else if (m.group(12) != null && m.group(13) != null) {
@@ -813,7 +874,9 @@ class _AcademicMarkdownState extends ConsumerState<AcademicMarkdown> {
     }
 
     if (cursor < text.length) {
-      children.add(TextSpan(text: text.substring(cursor)));
+      children.add(
+        TextSpan(text: text.substring(cursor).replaceAll(r'\$', r'$')),
+      );
     }
     return TextSpan(style: style, children: children);
   }
@@ -968,8 +1031,16 @@ class _RuleBlock extends _MdBlock {
   const _RuleBlock();
 }
 
-List<_MdBlock> _parseBlocks(String raw) {
-  final lines = raw.replaceAll('\r\n', '\n').replaceAll('\r', '\n').split('\n');
+List<_MdBlock> _parseBlocks(String raw) => [
+  for (final part in academicParts(raw))
+    if (part.math || part.codeLanguage != null)
+      _CodeBlock(part.codeLanguage ?? '', part.text, isMath: part.math)
+    else
+      ..._parseProse(part.text),
+];
+
+List<_MdBlock> _parseProse(String raw) {
+  final lines = raw.split('\n');
   final out = <_MdBlock>[];
   var i = 0;
 
@@ -977,52 +1048,12 @@ List<_MdBlock> _parseBlocks(String raw) {
       RegExp(r'^\s*\|?\s*:?-{2,}:?(?:\s*\|\s*:?-{2,}:?)+\s*\|?\s*$')
           .hasMatch(s);
 
-  List<String> splitTableRow(String line) {
-    var clean = line.trim();
-    if (clean.startsWith('|')) {
-      clean = clean.substring(1);
-    }
-    if (clean.endsWith('|')) {
-      clean = clean.substring(0, clean.length - 1);
-    }
-    return [for (final cell in clean.split('|')) cell.trim()];
-  }
-
   while (i < lines.length) {
     final line = lines[i];
     final trimmed = line.trim();
 
     if (trimmed.isEmpty) {
       i++;
-      continue;
-    }
-
-    // 1. Fenced code block ```...``` or display math $$...$$
-    if (trimmed.startsWith('```') || trimmed.startsWith(r'$$')) {
-      final isMath = trimmed.startsWith(r'$$');
-      final fence = isMath ? r'$$' : '```';
-      final lang = isMath ? '' : trimmed.substring(3).trim();
-      if (isMath && trimmed.length > 4 && trimmed.endsWith(r'$$')) {
-        out.add(
-          _CodeBlock(
-            '',
-            trimmed.substring(2, trimmed.length - 2).trim(),
-            isMath: true,
-          ),
-        );
-        i++;
-        continue;
-      }
-      i++;
-      final buf = <String>[];
-      while (i < lines.length && !lines[i].trim().startsWith(fence)) {
-        buf.add(lines[i]);
-        i++;
-      }
-      if (i < lines.length) {
-        i++; // skip closing fence
-      }
-      out.add(_CodeBlock(lang, buf.join('\n'), isMath: isMath));
       continue;
     }
 
@@ -1050,13 +1081,13 @@ List<_MdBlock> _parseBlocks(String raw) {
     if (trimmed.contains('|') &&
         i + 1 < lines.length &&
         isTableDivider(lines[i + 1])) {
-      final headers = splitTableRow(trimmed);
+      final headers = splitAcademicRow(trimmed);
       i += 2;
       final rows = <List<String>>[];
       while (i < lines.length &&
           lines[i].trim().isNotEmpty &&
           lines[i].contains('|')) {
-        rows.add(splitTableRow(lines[i]));
+        rows.add(splitAcademicRow(lines[i]));
         i++;
       }
       out.add(_TableBlock(headers, rows));

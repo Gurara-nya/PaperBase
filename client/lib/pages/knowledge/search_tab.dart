@@ -13,6 +13,7 @@ import '../../model/model.dart';
 import '../../state/state.dart';
 import '../../ui/ui.dart';
 import '../../widgets/academic_markdown.dart';
+import '../../widgets/answer_timeline.dart';
 import '../../widgets/ai_quick_bar.dart';
 import '../../widgets/blocks.dart';
 import '../../widgets/empty.dart';
@@ -171,7 +172,9 @@ class _SearchTabState extends ConsumerState<SearchTab> {
   Widget build(BuildContext context) {
     ref.listen(askedProvider, (_, asked) {
       if (asked.isNotEmpty) {
-        if (_scroll.hasClients && _scroll.offset > 0) {
+        if (_scroll.hasClients &&
+            _scroll.offset > 0 &&
+            ref.read(aiApiKeyProvider).trim().isEmpty) {
           if (context.disableAnimations) {
             _scroll.jumpTo(0);
           } else {
@@ -198,189 +201,254 @@ class _SearchTabState extends ConsumerState<SearchTab> {
     final result = _result;
     final scheme = context.colorScheme;
 
-    return PageScroll(
-      controller: _scroll,
-      padding: EdgeInsets.fromLTRB(
-        context.listInsets.margin,
-        context.contentTopPadding + 4,
-        context.listInsets.margin,
-        context.bottomInset + 32,
-      ),
-      child: Align(
-        alignment: AlignmentDirectional.topStart,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1040),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                spacing: 8,
-                children: [
-                  Expanded(
-                    child: SearchField(
-                      controller: _controller,
-                      focusNode: _focus,
-                      height: 48,
-                      fill: SurfaceLevel.card.colorOf(scheme),
-                      hintText: '检索原文或提问',
-                      onChanged: _handleTyping,
-                      onSubmitted: () =>
-                          unawaited(_submitQuestionAndSearch(autoAskAi: true)),
-                    ),
-                  ),
-                  SizedBox(
-                    height: 48,
-                    child: DecoratedBox(
-                      decoration: ShapeDecoration(
-                        color: SurfaceLevel.card.colorOf(scheme),
-                        shape: AppShape.full,
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
-                        child: VoiceMicButton(
-                          controller: _controller,
-                          onTextInserted: () => _handleTyping(_controller.text),
-                        ),
-                      ),
-                    ),
-                  ),
-                  FilledButton(
-                    style: const ButtonStyle(
-                      minimumSize: Size(80, 48),
-                      padding: EdgeInsets.symmetric(horizontal: 14),
-                    ),
-                    onPressed: qaBusy
-                        ? () => ref
-                              .read(knowledgeQaProvider.notifier)
-                              .stopStreaming()
-                        : () => unawaited(
-                            _submitQuestionAndSearch(
-                              autoAskAi: true,
-                              promptKeyIfMissing: true,
+    final chat = qaTurns.isNotEmpty;
+    final searchOnly =
+        result != null && !qaTurns.any((t) => t.question == result.query.text);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: AnswerTimeline(
+            controller: _scroll,
+            active: chat,
+            child: PageScroll(
+              controller: _scroll,
+              padding: EdgeInsets.fromLTRB(
+                context.listInsets.margin,
+                context.contentTopPadding + 4,
+                context.listInsets.margin,
+                chat ? 14 : context.bottomInset + 32,
+              ),
+              child: Align(
+                alignment: AlignmentDirectional.topStart,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1040),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        spacing: 8,
+                        children: [
+                          Expanded(
+                            child: SearchField(
+                              controller: _controller,
+                              focusNode: _focus,
+                              height: 48,
+                              fill: SurfaceLevel.card.colorOf(scheme),
+                              hintText: '检索原文或提问',
+                              onChanged: _handleTyping,
+                              onSubmitted: () => unawaited(
+                                _submitQuestionAndSearch(autoAskAi: true),
+                              ),
                             ),
                           ),
-                    child: SwapText(
-                      qaBusy ? '停止' : 'AI 问答',
-                      alignment: Alignment.center,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              MotionWrap(
-                spacing: 10,
-                runSpacing: 10,
-                children: [
-                  SizedBox(
-                    key: const ValueKey('mode'),
-                    width: 240 * MediaQuery.textScalerOf(context).scale(1),
-                    child: SegmentedControl<SearchMode>(
-                      segments: [
-                        for (final item in SearchMode.values)
-                          (item, item.label),
-                      ],
-                      value: mode,
-                      onChanged: (value) {
-                        ref
-                            .read(settingsProvider.notifier)
-                            .change(
-                              (state) => state.copyWith(searchMode: value),
-                            );
-                        unawaited(_search());
-                      },
-                    ),
-                  ),
-                  Row(
-                    key: const ValueKey('filters'),
-                    mainAxisSize: MainAxisSize.min,
-                    spacing: 8,
-                    children: [
-                      _Picker(
-                        label: '类型',
-                        count: _kinds.length,
-                        items: () => [
-                          for (final kind in KnowledgeKind.values)
-                            PopupMenuItem(
-                              label: kind.label,
-                              glyph: kindGlyphOf(kind),
-                              checked: _kinds.contains(kind),
-                              keepsOpen: true,
-                              onPressed: () {
-                                setState(() => _kinds = _toggled(_kinds, kind));
+                          SizedBox(
+                            height: 48,
+                            child: DecoratedBox(
+                              decoration: ShapeDecoration(
+                                color: SurfaceLevel.card.colorOf(scheme),
+                                shape: AppShape.full,
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 4,
+                                ),
+                                child: VoiceMicButton(
+                                  controller: _controller,
+                                  onTextInserted: () =>
+                                      _handleTyping(_controller.text),
+                                ),
+                              ),
+                            ),
+                          ),
+                          FilledButton(
+                            style: const ButtonStyle(
+                              minimumSize: Size(80, 48),
+                              padding: EdgeInsets.symmetric(horizontal: 14),
+                            ),
+                            onPressed: qaBusy
+                                ? () => ref
+                                      .read(knowledgeQaProvider.notifier)
+                                      .stopStreaming()
+                                : () => unawaited(
+                                    _submitQuestionAndSearch(
+                                      autoAskAi: true,
+                                      promptKeyIfMissing: true,
+                                    ),
+                                  ),
+                            child: SwapText(
+                              qaBusy ? '停止' : 'AI 问答',
+                              alignment: Alignment.center,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      MotionWrap(
+                        spacing: 10,
+                        runSpacing: 10,
+                        children: [
+                          SizedBox(
+                            key: const ValueKey('mode'),
+                            width:
+                                240 * MediaQuery.textScalerOf(context).scale(1),
+                            child: SegmentedControl<SearchMode>(
+                              segments: [
+                                for (final item in SearchMode.values)
+                                  (item, item.label),
+                              ],
+                              value: mode,
+                              onChanged: (value) {
+                                ref
+                                    .read(settingsProvider.notifier)
+                                    .change(
+                                      (state) =>
+                                          state.copyWith(searchMode: value),
+                                    );
                                 unawaited(_search());
                               },
+                            ),
+                          ),
+                          Row(
+                            key: const ValueKey('filters'),
+                            mainAxisSize: MainAxisSize.min,
+                            spacing: 8,
+                            children: [
+                              _Picker(
+                                label: '类型',
+                                count: _kinds.length,
+                                items: () => [
+                                  for (final kind in KnowledgeKind.values)
+                                    PopupMenuItem(
+                                      label: kind.label,
+                                      glyph: kindGlyphOf(kind),
+                                      checked: _kinds.contains(kind),
+                                      keepsOpen: true,
+                                      onPressed: () {
+                                        setState(
+                                          () => _kinds = _toggled(_kinds, kind),
+                                        );
+                                        unawaited(_search());
+                                      },
+                                    ),
+                                ],
+                              ),
+                              _Picker(
+                                label: '合集',
+                                count: _collections.length,
+                                items: () => [
+                                  for (final entry in collections)
+                                    PopupMenuItem(
+                                      label: entry.name,
+                                      checked: _collections.contains(entry.id),
+                                      keepsOpen: true,
+                                      onPressed: () {
+                                        setState(
+                                          () => _collections = _toggled(
+                                            _collections,
+                                            entry.id,
+                                          ),
+                                        );
+                                        unawaited(_search());
+                                      },
+                                    ),
+                                ],
+                              ),
+                            ],
+                          ),
+                          const AiQuickBar(
+                            key: ValueKey('ai-quick'),
+                            target: AiQuickTarget.qa,
+                          ),
+                          if (qaTurns.isNotEmpty)
+                            Chip(
+                              key: const ValueKey('clear-qa'),
+                              label: '清空对话 (${qaTurns.length})',
+                              onPressed: () => ref
+                                  .read(knowledgeQaProvider.notifier)
+                                  .clearSession(),
                             ),
                         ],
                       ),
-                      _Picker(
-                        label: '合集',
-                        count: _collections.length,
-                        items: () => [
-                          for (final entry in collections)
-                            PopupMenuItem(
-                              label: entry.name,
-                              checked: _collections.contains(entry.id),
-                              keepsOpen: true,
-                              onPressed: () {
-                                setState(
-                                  () => _collections = _toggled(
-                                    _collections,
-                                    entry.id,
-                                  ),
-                                );
-                                unawaited(_search());
-                              },
-                            ),
-                        ],
+                      const SizedBox(height: 18),
+
+                      // Multi-turn Cross-Literature AI Q&A Workspace
+                      SpringReveal(
+                        visible: qaTurns.isNotEmpty,
+                        child: Padding(
+                          padding: const EdgeInsets.only(bottom: 22),
+                          child: _KnowledgeQaWorkspace(
+                            turns: qaTurns,
+                            collections: _collections.toList(),
+                            kinds: _kinds,
+                          ),
+                        ),
+                      ),
+
+                      SpringSwap(
+                        lift: 12,
+                        child: result == null
+                            ? (qaTurns.isNotEmpty
+                                  ? const SizedBox.shrink(
+                                      key: ValueKey('qa-only'),
+                                    )
+                                  : _Ideas(
+                                      key: const ValueKey('ideas'),
+                                      onAsk: _ask,
+                                    ))
+                            : chat && !searchOnly
+                            ? AnswerDetails(
+                                key: ValueKey(('search', result.query.text)),
+                                label: '查看检索结果 · ${result.hits.length} 段原文',
+                                child: _Results(
+                                  result: result,
+                                  busy: _busy,
+                                  asAgent: _asAgent,
+                                  onAsAgent: (value) =>
+                                      setState(() => _asAgent = value),
+                                ),
+                              )
+                            : _Results(
+                                key: const ValueKey('results'),
+                                result: result,
+                                busy: _busy,
+                                asAgent: _asAgent,
+                                onAsAgent: (value) =>
+                                    setState(() => _asAgent = value),
+                              ),
                       ),
                     ],
                   ),
-                  const AiQuickBar(
-                    key: ValueKey('ai-quick'),
-                    target: AiQuickTarget.qa,
-                  ),
-                  if (qaTurns.isNotEmpty)
-                    Chip(
-                      key: const ValueKey('clear-qa'),
-                      label: '清空对话 (${qaTurns.length})',
-                      onPressed: () =>
-                          ref.read(knowledgeQaProvider.notifier).clearSession(),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 18),
-
-              // Multi-turn Cross-Literature AI Q&A Workspace
-              SpringReveal(
-                visible: qaTurns.isNotEmpty,
-                child: Padding(
-                  padding: const EdgeInsets.only(bottom: 22),
-                  child: _KnowledgeQaWorkspace(
-                    turns: qaTurns,
-                    collections: _collections.toList(),
-                    kinds: _kinds,
-                  ),
                 ),
               ),
-
-              SpringSwap(
-                lift: 12,
-                child: result == null
-                    ? (qaTurns.isNotEmpty
-                          ? const SizedBox.shrink(key: ValueKey('qa-only'))
-                          : _Ideas(key: const ValueKey('ideas'), onAsk: _ask))
-                    : _Results(
-                        key: const ValueKey('results'),
-                        result: result,
-                        busy: _busy,
-                        asAgent: _asAgent,
-                        onAsAgent: (value) => setState(() => _asAgent = value),
-                      ),
-              ),
-            ],
+            ),
           ),
         ),
-      ),
+        SpringReveal(
+          visible: chat,
+          alignment: Alignment.bottomCenter,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              context.listInsets.margin,
+              6,
+              context.listInsets.margin,
+              context.bottomInset + 12,
+            ),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              heightFactor: 1,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1040),
+                child: _FollowUp(
+                  busy: qaBusy,
+                  collections: _collections.toList(),
+                  kinds: _kinds,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -388,7 +456,7 @@ class _SearchTabState extends ConsumerState<SearchTab> {
       set.contains(value) ? ({...set}..remove(value)) : {...set, value};
 }
 
-class _KnowledgeQaWorkspace extends ConsumerStatefulWidget {
+class _KnowledgeQaWorkspace extends ConsumerWidget {
   const _KnowledgeQaWorkspace({
     required this.turns,
     required this.collections,
@@ -400,11 +468,47 @@ class _KnowledgeQaWorkspace extends ConsumerStatefulWidget {
   final Set<KnowledgeKind> kinds;
 
   @override
-  ConsumerState<_KnowledgeQaWorkspace> createState() =>
-      _KnowledgeQaWorkspaceState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final knownPapers = ref.watch(libraryProvider.select((s) => s.papers));
+    return MotionColumn(
+      gap: 14,
+      children: [
+        for (final turn in turns)
+          _KnowledgeQaTurnCard(
+            key: ValueKey(turn.id),
+            turn: turn,
+            knownPapers: knownPapers,
+            onRegenerate: () => unawaited(
+              ref
+                  .read(knowledgeQaProvider.notifier)
+                  .regenerateTurn(
+                    turn.id,
+                    collections: collections,
+                    kinds: kinds,
+                  ),
+            ),
+            onDelete: () =>
+                ref.read(knowledgeQaProvider.notifier).removeTurn(turn.id),
+          ),
+      ],
+    );
+  }
 }
 
-class _KnowledgeQaWorkspaceState extends ConsumerState<_KnowledgeQaWorkspace> {
+class _FollowUp extends ConsumerStatefulWidget {
+  const _FollowUp({
+    required this.busy,
+    required this.collections,
+    required this.kinds,
+  });
+  final bool busy;
+  final List<String> collections;
+  final Set<KnowledgeKind> kinds;
+  @override
+  ConsumerState<_FollowUp> createState() => _FollowUpState();
+}
+
+class _FollowUpState extends ConsumerState<_FollowUp> {
   final _followCtrl = TextEditingController();
   final _followFocus = FocusNode(debugLabel: 'knowledge-followup');
 
@@ -430,78 +534,57 @@ class _KnowledgeQaWorkspaceState extends ConsumerState<_KnowledgeQaWorkspace> {
   @override
   Widget build(BuildContext context) {
     final scheme = context.colorScheme;
-    final knownPapers = ref.watch(libraryProvider.select((s) => s.papers));
-    final busy = widget.turns.isNotEmpty && !widget.turns.last.done;
-
-    return MotionColumn(
-      gap: 14,
-      children: [
-        for (final turn in widget.turns)
-          _KnowledgeQaTurnCard(
-            key: ValueKey(turn.id),
-            turn: turn,
-            knownPapers: knownPapers,
-            onRegenerate: () => unawaited(
-              ref
-                  .read(knowledgeQaProvider.notifier)
-                  .regenerateTurn(
-                    turn.id,
-                    collections: widget.collections,
-                    kinds: widget.kinds,
-                  ),
-            ),
-            onDelete: () =>
-                ref.read(knowledgeQaProvider.notifier).removeTurn(turn.id),
-          ),
-
-        // Inline multi-turn follow-up bar
-        FieldPlate(
-          key: const ValueKey('follow-up'),
-          focusNode: _followFocus,
-          child: DecoratedBox(
-            decoration: ShapeDecoration(
-              color: SurfaceLevel.card.colorOf(scheme),
-              shape: AppShape.all(18),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 5, 6, 5),
-              child: Row(
-                spacing: 8,
-                children: [
-                  GlyphIcon(
-                    PaperGlyphs.chat,
-                    size: 17,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                  Expanded(
-                    child: CallbackShortcuts(
-                      bindings: {
-                        const SingleActivator(LogicalKeyboardKey.enter):
-                            _sendFollowUp,
-                      },
-                      child: TextField(
-                        controller: _followCtrl,
-                        focusNode: _followFocus,
-                        minLines: 1,
-                        maxLines: 3,
-                        style: AppTextStyle.subheadline.of(context),
-                        decoration: const InputDecoration.collapsed(
-                          hintText: '继续追问',
-                        ),
-                      ),
+    return FieldPlate(
+      key: const ValueKey('follow-up'),
+      focusNode: _followFocus,
+      child: DecoratedBox(
+        decoration: ShapeDecoration(
+          color: SurfaceLevel.card.colorOf(scheme),
+          shape: AppShape.all(18),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 5, 6, 5),
+          child: Row(
+            spacing: 8,
+            children: [
+              GlyphIcon(
+                PaperGlyphs.chat,
+                size: 17,
+                color: scheme.onSurfaceVariant,
+              ),
+              Expanded(
+                child: CallbackShortcuts(
+                  bindings: {
+                    const SingleActivator(LogicalKeyboardKey.enter):
+                        _sendFollowUp,
+                  },
+                  child: TextField(
+                    controller: _followCtrl,
+                    focusNode: _followFocus,
+                    minLines: 1,
+                    maxLines: 3,
+                    style: AppTextStyle.subheadline.of(context),
+                    decoration: const InputDecoration.collapsed(
+                      hintText: '继续追问',
                     ),
                   ),
-                  VoiceMicButton(controller: _followCtrl),
-                  FilledButton(
-                    onPressed: busy ? null : _sendFollowUp,
-                    child: const Text('追问'),
-                  ),
-                ],
+                ),
               ),
-            ),
+              VoiceMicButton(controller: _followCtrl),
+              FilledButton(
+                onPressed: widget.busy
+                    ? () =>
+                          ref.read(knowledgeQaProvider.notifier).stopStreaming()
+                    : _sendFollowUp,
+                child: SwapText(
+                  widget.busy ? '停止' : '追问',
+                  alignment: Alignment.center,
+                ),
+              ),
+            ],
           ),
         ),
-      ],
+      ),
     );
   }
 }
@@ -659,9 +742,11 @@ class _KnowledgeQaTurnCardState extends State<_KnowledgeQaTurnCard> {
             ],
           ),
 
-          Text(
-            turn.question,
-            style: AppTextStyle.headline.of(context, emphasized: true),
+          SelectionArea(
+            child: Text(
+              turn.question,
+              style: AppTextStyle.headline.of(context, emphasized: true),
+            ),
           ),
           // Answer body (Rich Markdown + Inline Clickable `[1 · ID]` Badges)
           if (waiting)
@@ -695,46 +780,37 @@ class _KnowledgeQaTurnCardState extends State<_KnowledgeQaTurnCard> {
               height: 1,
               color: scheme.outlineVariant.withValues(alpha: 0.35),
             ),
-            Row(
-              spacing: 8,
-              children: [
-                Expanded(
-                  child: Text(
-                    citedSources.isNotEmpty
-                        ? '已引用 ${citedSources.length} 条原文'
-                        : '关联原文 ${primarySources.length} 条',
-                    style: AppTextStyle.caption1
-                        .of(context, emphasized: true)
-                        .copyWith(color: scheme.onSurfaceVariant),
-                  ),
-                ),
-                if (extraSources.isNotEmpty)
-                  TextAction(
-                    _showUncited
-                        ? '收起其余 ${extraSources.length} 条'
-                        : '展开其余 ${extraSources.length} 条',
-                    onPressed: () =>
-                        setState(() => _showUncited = !_showUncited),
-                  ),
-              ],
-            ),
-            MotionColumn(
-              gap: 8,
-              children: [
-                for (final c in primarySources)
-                  AcademicCitationCard(
-                    key: ValueKey('cit-${c.index}'),
-                    citation: c,
-                    highlighted: citedSet.contains(c.index),
-                  ),
-                if (_showUncited)
-                  for (final c in extraSources)
+            AnswerDetails(
+              label: citedSources.isNotEmpty
+                  ? '已引用 ${citedSources.length} 条原文'
+                  : '关联原文 ${turn.citations.length} 条',
+              child: MotionColumn(
+                gap: 8,
+                children: [
+                  for (final c in primarySources)
                     AcademicCitationCard(
                       key: ValueKey('cit-${c.index}'),
                       citation: c,
-                      highlighted: false,
+                      highlighted: citedSet.contains(c.index),
                     ),
-              ],
+                  if (_showUncited)
+                    for (final c in extraSources)
+                      AcademicCitationCard(
+                        key: ValueKey('cit-${c.index}'),
+                        citation: c,
+                        highlighted: false,
+                      ),
+                  if (extraSources.isNotEmpty)
+                    TextAction(
+                      _showUncited
+                          ? '收起其余 ${extraSources.length} 条'
+                          : '展开其余 ${extraSources.length} 条',
+                      key: const ValueKey('more-sources'),
+                      onPressed: () =>
+                          setState(() => _showUncited = !_showUncited),
+                    ),
+                ],
+              ),
             ),
           ],
         ],
