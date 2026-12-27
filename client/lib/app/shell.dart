@@ -184,8 +184,12 @@ class _Sidebar extends ConsumerWidget {
           (state) => state.copyWith(sidebarExpanded: !state.sidebarExpanded),
         );
     return Surface(
-      color: context.colorScheme.chromeSurface,
-      shape: BorderDirectional(end: Divider.createBorderSide(context)),
+      color: tablet
+          ? SurfaceLevel.page.colorOf(context.colorScheme)
+          : context.colorScheme.chromeSurface,
+      shape: BorderDirectional(
+        end: tablet ? BorderSide.none : Divider.createBorderSide(context),
+      ),
       child: MediaQuery.removePadding(
         context: context,
         removeRight: true,

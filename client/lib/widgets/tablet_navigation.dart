@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/widgets.dart';
@@ -25,7 +24,6 @@ class TabletNavigation extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scale = MediaQuery.textScalerOf(context).scale(1);
-    final scheme = context.colorScheme;
     return SafeArea(
       right: false,
       child: SpringBuilder(
@@ -33,84 +31,54 @@ class TabletNavigation extends StatelessWidget {
         spring: Springs.size,
         builder: (context, value, _) {
           final t = value.clamp(0.0, 1.0);
-          final width = lerpDouble(96, 208, t)!;
-          final inset = lerpDouble(10, 14, t)!;
-          final height =
-              lerpDouble(76, 60, t)! + 18 * (scale - 1).clamp(0, 0.4);
-          final stride = height + 8;
+          final width = lerpDouble(84, 180, t)!;
+          final margin = lerpDouble(6, 8, t)!;
+          final pitch = lerpDouble(66, 52, t)! + 16 * (scale - 1).clamp(0, 0.4);
+          final height = pitch * AppTab.primary.length + 8;
           return SizedBox(
             width: width,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 SizedBox(
-                  height: 82,
+                  height: 72,
                   child: _Header(progress: t, onToggle: onToggle),
                 ),
-                Padding(
-                  padding: EdgeInsets.symmetric(horizontal: inset + 6),
-                  child: Container(
-                    height: 1,
-                    color: scheme.outlineVariant.withValues(alpha: 0.62),
-                  ),
-                ),
                 Expanded(
-                  child: SingleChildScrollView(
-                    primary: false,
-                    padding: EdgeInsets.fromLTRB(inset, 18, inset, 16),
-                    child: Stack(
-                      children: [
-                        Positioned.fill(
-                          child: IgnorePointer(
-                            child: SpringBuilder(
-                              value: selected.toDouble(),
-                              spring: Springs.page,
-                              builder: (context, index, _) => Stack(
-                                clipBehavior: Clip.none,
-                                children: [
-                                  Positioned(
-                                    top: stride * index,
-                                    left: 0,
-                                    right: 0,
-                                    height: height,
-                                    child: DecoratedBox(
-                                      decoration: ShapeDecoration(
-                                        shape: AppShape.all(
-                                          lerpDouble(23, 18, t)!,
-                                        ),
-                                        color: Color.alphaBlend(
-                                          scheme.primary.withValues(
-                                            alpha:
-                                                scheme.brightness ==
-                                                    Brightness.dark
-                                                ? 0.21
-                                                : 0.115,
-                                          ),
-                                          scheme.chromeSurface,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
+                  child: LayoutBuilder(
+                    builder: (context, box) {
+                      // When the keyboard or split screen shortens the rail,
+                      // a vertical swipe reveals tabs instead of changing one.
+                      final fits = box.maxHeight >= height + 24;
+                      return SingleChildScrollView(
+                        primary: false,
+                        clipBehavior: fits ? Clip.none : Clip.hardEdge,
+                        physics: fits
+                            ? const NeverScrollableScrollPhysics()
+                            : const ClampingScrollPhysics(),
+                        padding: EdgeInsets.fromLTRB(margin, 8, margin, 16),
+                        child: SizedBox(
+                          height: height,
+                          child: FloatingNavigationBar.vertical(
+                            destinations: [
+                              for (final tab in AppTab.primary)
+                                NavigationDockDestination(
+                                  glyph: tab.glyph,
+                                  label: tab.label,
+                                ),
+                            ],
+                            selectedIndex: selected,
+                            onSelected: onSelected,
+                            allowSlide: fits,
+                            itemBuilder: (context, index, color) => _TabletItem(
+                              tab: AppTab.primary[index],
+                              progress: t,
+                              color: color,
                             ),
                           ),
                         ),
-                        Column(
-                          spacing: 8,
-                          children: [
-                            for (final (index, tab) in AppTab.primary.indexed)
-                              _TabletItem(
-                                tab: tab,
-                                selected: index == selected,
-                                progress: t,
-                                height: height,
-                                onPressed: () => onSelected(index),
-                              ),
-                          ],
-                        ),
-                      ],
-                    ),
+                      );
+                    },
                   ),
                 ),
               ],
@@ -136,12 +104,12 @@ class _Header extends StatelessWidget {
       builder: (context, box) {
         final width = box.maxWidth;
         final labelOpacity = ((t - 0.6) / 0.4).clamp(0.0, 1.0);
-        final size = lerpDouble(40, 32, t)!;
+        final size = lerpDouble(35, 28, t)!;
         return Stack(
           clipBehavior: Clip.hardEdge,
           children: [
             Positioned(
-              left: lerpDouble((width - size) / 2, 19, t),
+              left: lerpDouble((width - size) / 2, 13, t),
               top: (box.maxHeight - size) / 2,
               width: size,
               height: size,
@@ -162,10 +130,10 @@ class _Header extends StatelessWidget {
               ),
             ),
             Positioned(
-              left: 59,
+              left: 47,
               top: 0,
               bottom: 0,
-              width: 90,
+              width: 77,
               child: Opacity(
                 opacity: labelOpacity,
                 child: Align(
@@ -184,7 +152,7 @@ class _Header extends StatelessWidget {
               ),
             ),
             Positioned(
-              right: lerpDouble((width - 48) / 2, 9, t),
+              right: lerpDouble((width - 48) / 2, 4, t),
               top: (box.maxHeight - 48) / 2,
               width: 48,
               height: 48,
@@ -208,93 +176,82 @@ class _Header extends StatelessWidget {
   }
 }
 
+/// A single icon/label layout interpolates between the two rail widths. The
+/// same positions are used for normal and refracted content.
 class _TabletItem extends StatelessWidget {
   const _TabletItem({
     required this.tab,
     required this.progress,
-    required this.height,
-    required this.selected,
-    required this.onPressed,
+    required this.color,
   });
+
   final AppTab tab;
   final double progress;
-  final double height;
-  final bool selected;
-  final VoidCallback onPressed;
+  final Color color;
 
   @override
   Widget build(BuildContext context) {
-    final scheme = context.colorScheme;
     final t = progress;
-    return PressSurface(
-      selected: selected,
-      fill: Colors.transparent,
-      shape: AppShape.all(lerpDouble(23, 18, t)!),
-      onPressed: onPressed,
-      childFills: true,
-      child: SizedBox(
-        height: height,
-        child: SpringBuilder(
-          value: selected ? 1 : 0,
-          spring: Springs.fade,
-          builder: (context, activity, _) {
-            final a = activity.clamp(0.0, 1.0);
-            final ink = Color.lerp(scheme.onSurfaceVariant, scheme.primary, a)!;
-            final size = lerpDouble(29, 26, t)!;
-            final labelSize = lerpDouble(14, 17, t)!;
-            final textStyle = AppTextStyle.custom(
-              context,
-              size: labelSize,
-              leading: labelSize + 5,
-              weight: FontWeight.lerp(FontWeight.w500, FontWeight.w700, a)!,
-            ).copyWith(color: ink);
-            return LayoutBuilder(
-              builder: (context, box) {
-                final mid = box.maxWidth / 2;
-                final labelWidth = math.min(82.0, box.maxWidth);
-                final spacing = MediaQuery.textScalerOf(context)
-                    .scale(18)
-                    .clamp(16.0, 26.0);
-                return Stack(
-                  children: [
-                    Positioned(
-                      left: lerpDouble(mid - size / 2, 17, t),
-                      top: lerpDouble(
-                        (height - size - spacing - 6) / 2,
-                        (height - size) / 2,
-                        t,
-                      ),
-                      width: size,
-                      height: size,
-                      child: GlyphIcon(
-                        tab.glyph,
-                        size: size,
-                        color: ink,
-                        fill: a,
-                      ),
-                    ),
-                    Positioned(
-                      left: lerpDouble(mid - labelWidth / 2, 56, t),
-                      top: lerpDouble((height + size + 6 - spacing) / 2, 0, t),
-                      height: lerpDouble(spacing, height, t),
-                      width: labelWidth,
-                      child: Align(
-                        alignment: Alignment(-t, 0),
-                        child: Text(
-                          tab.label,
-                          maxLines: 1,
-                          softWrap: false,
-                          style: textStyle,
-                        ),
-                      ),
-                    ),
-                  ],
-                );
-              },
-            );
-          },
+    final icon = lerpDouble(27, 24, t)!;
+    final label = lerpDouble(13, 16, t)!;
+    final style = AppTextStyle.custom(
+      context,
+      size: label,
+      leading: label + 4,
+      weight: FontWeight.w600,
+    ).copyWith(color: color);
+    return CustomMultiChildLayout(
+      delegate: _ItemLayout(t, Directionality.of(context)),
+      children: [
+        LayoutId(
+          id: _Piece.icon,
+          child: GlyphIcon(tab.glyph, size: icon, color: color, fill: 1),
         ),
+        LayoutId(
+          id: _Piece.label,
+          child: Text(tab.label, maxLines: 1, softWrap: false, style: style),
+        ),
+      ],
+    );
+  }
+}
+
+enum _Piece { icon, label }
+
+/// Center the measured pair as a unit. Spread horizontally before closing
+/// the vertical gap, so the two boxes never cross even when reversed.
+class _ItemLayout extends MultiChildLayoutDelegate {
+  _ItemLayout(this.progress, this.direction);
+
+  final double progress;
+  final TextDirection direction;
+
+  @override
+  void performLayout(Size size) {
+    final loose = BoxConstraints.loose(size);
+    final icon = layoutChild(_Piece.icon, loose);
+    final label = layoutChild(_Piece.label, loose);
+    final x =
+        Curves.easeOutQuart.transform(progress) *
+        (direction == TextDirection.ltr ? 1 : -1);
+    final y = 1 - Curves.easeInQuart.transform(progress);
+    positionChild(
+      _Piece.icon,
+      Offset(
+        (size.width - icon.width - (label.width + 10) * x) / 2,
+        (size.height - icon.height - (label.height + 3) * y) / 2,
+      ),
+    );
+    positionChild(
+      _Piece.label,
+      Offset(
+        (size.width - label.width + (icon.width + 10) * x) / 2,
+        (size.height - label.height + (icon.height + 3) * y) / 2,
       ),
     );
   }
+
+  @override
+  bool shouldRelayout(_ItemLayout oldDelegate) =>
+      oldDelegate.progress != progress || oldDelegate.direction != direction;
 }

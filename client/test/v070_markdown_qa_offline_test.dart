@@ -165,9 +165,8 @@ void main() {
           }
         });
 
-        final tmpDir = await Directory.systemTemp.createTemp('pb_kqa_v070_');
-        addTearDown(() => tmpDir.delete(recursive: true));
-        final store = LibraryStore(tmpDir);
+        final store = LibraryStore(scratch());
+        addTearDown(store.flush);
         final demo = demoBackend();
 
         final p1 = Paper(
@@ -389,9 +388,10 @@ void main() {
           await req.response.close();
         });
 
-        final tmpDir = await Directory.systemTemp.createTemp('pb_offline_v070_');
-        addTearDown(() => tmpDir.delete(recursive: true));
-        final store = LibraryStore(tmpDir);
+        // Windows may briefly hold the PDF after the last read. Use the same
+        // bounded teardown as the rest of the suite.
+        final store = LibraryStore(scratch());
+        addTearDown(store.flush);
 
         // Pre-seed a STALE local cached PDF & stale text to prove ignoreExistingCache=true overwrites both!
         final stalePdfFile = File(p.join(store.papers.path, 'F06.pdf'));
