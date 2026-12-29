@@ -255,7 +255,7 @@ abstract final class AgentWorkspace {
   "papers": [
     {
       "paper_id": "p-xxx",
-      "summary": "一句话中文概括这篇论文做了什么与核心结论",
+      "summary": "150~260 字四要素中文核心概括：清晰交代 1)研究目标/为什么(解决什么问题)、2)研究对象/是什么、3)研究方法/怎么做(模型/实验与关键工况)、4)效果与结论/怎么样(定量结果、机理与局限)",
       "metadata": {
         "title": "真实标题（仅需补缺时填）",
         "authors": ["First Last"],
@@ -699,7 +699,7 @@ abstract final class AgentWorkspace {
   ) {
     final targets = waiting.where((entry) => !entry.demo).toList();
     return [
-      '请按 ${agentsGuideFile(store).path} 的格式与原句核验规范，为以下 ${targets.length} 篇新导入论文抽取题录、一句话概括、知识条目与论断证据，并将结果写成 JSON 投递到 ${inboxDir(store).path}（或调用 PaperBase 本地 MCP 的 save_paper_knowledge 工具）：',
+      '请按 ${agentsGuideFile(store).path} 的格式与原句核验规范，为以下 ${targets.length} 篇新导入论文抽取题录、四要素核心概括（研究目标/为什么、研究对象/是什么、研究方法/怎么做、效果与结论/怎么样，150~260 字）、深度导读笔记、知识条目与论断证据，并将结果写成 JSON 投递到 ${inboxDir(store).path}（或调用 PaperBase MCP 的 save_paper_knowledge 工具）：',
       '',
       for (final paper in targets.take(25))
         '- [${paper.id}] ${paper.title}\n'
@@ -736,7 +736,7 @@ abstract final class AgentWorkspace {
   }
 
   static String paperLocationBrief(LibraryStore store, Paper paper) => [
-    '请按 ${agentsGuideFile(store).path} 的规范，为这篇论文抽取一句话中文概括、知识条目（问题/方法/数据/结果/局限）与论断证据，并将 JSON 结果写入 ${p.join(inboxDir(store).path, '${paper.id}.json')}（或调用本地 MCP 的 save_paper_knowledge 工具）：',
+    '请按 ${agentsGuideFile(store).path} 的规范，为这篇论文抽取四要素核心概括（150~260 字，写明研究目标/为什么、研究对象/是什么、研究方法/怎么做、效果与结论/怎么样）、深度导读笔记、知识条目（问题/方法/数据/结果/局限）与论断证据，并将 JSON 结果写入 ${p.join(inboxDir(store).path, '${paper.id}.json')}（或调用 PaperBase MCP 的 save_paper_knowledge 工具）：',
     '',
     '- 论文 ID：${paper.id}',
     '- 标题：${paper.title}',
@@ -786,7 +786,7 @@ abstract final class AgentWorkspace {
     return [
       '# PaperBase 分批知识抽取任务单（第 $batchNumber / $totalBatches 批 · $scopeLabel）',
       '',
-      '请先阅读文库规范 `${agentsGuideFile(store).path}`，然后逐篇读取下方 ${slice.length} 篇论文的逐页纯文本（若某页含复杂图表可辅以阅读 PDF 原文），抽取每篇论文的一句话中文概括、结构化知识条目与跨文献论断。',
+      '请先阅读文库规范 `${agentsGuideFile(store).path}`，然后逐篇读取下方 ${slice.length} 篇论文的逐页纯文本（若某页含复杂图表可辅以阅读 PDF 原文），抽取每篇论文的四要素中文核心概括（150~260 字，明确交代为什么/研究目标、是什么/研究对象、怎么做/研究方法与工况、怎么样/定量效果与局限）、结构化深度导读笔记、知识条目与跨文献论断。',
       '',
       '- **回写目标文件（唯一文件名，避免多 Agent 并发冲突）**：`$outPath`',
       '- **原句校验铁律**：每条 `quote` 必须从对应物理第 `page` 页逐字照抄，PaperBase 热加载时会自动核对页码原句并剔除伪造引文。',

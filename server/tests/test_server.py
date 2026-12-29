@@ -500,6 +500,194 @@ class PaperBaseServerTests(unittest.TestCase):
         self.assertEqual(graph_res["verified_evidence_count"], 1)
         self.assertEqual(len(graph_res["rejected_evidence"]), 1)
 
+    def test_remote_agent_config_prompt_injection_worker_and_job_lifecycle(self) -> None:
+        # 1. Fetch default agent config -> contains four-element summary spec & 4 presets
+        resp, raw = self._req("GET", "/api/v1/agent/config")
+        self.assertEqual(resp.status, 200)
+        cfg = json.loads(raw)["config"]
+        self.assertEqual(cfg["default_model"], "gpt-6.3-astra")
+        self.assertEqual(cfg["default_effort"], "high")
+        self.assertIn("研究目标", cfg["summary_spec"])
+        self.assertIn("研究对象", cfg["summary_spec"])
+        self.assertIn("研究方法", cfg["summary_spec"])
+        self.assertIn("效果与结论", cfg["summary_spec"])
+        self.assertGreaterEqual(len(cfg["presets"]), 4)
+
+        # 2. Update config from mobile phone (custom summary spec, model, effort, custom preset)
+        resp_upd, upd_raw = self._req(
+            "PUT",
+            "/api/v1/agent/config",
+            body=json.dumps(
+                {
+                    "default_model": "gpt-6.2-sol",
+                    "default_effort": "xhigh",
+                    "summary_spec": "必须写清：目标、对象、方法、定量误差与边界。",
+                    "custom_presets": [
+                        {
+                            "id": "my-cfd",
+                            "name": "我的 CFD 专版",
+                            "description": "强调无量纲数与网格独立性",
+                            "template": "精读 {{paper_list}}。\n概括要求：{{summary_spec}}\n{{extra_instructions}}",
+                        }
+                    ],
+                },
+                ensure_ascii=False,
+            ).encode("utf-8"),
+            headers={"Content-Type": "application/json", "X-PaperBase-Device": "Android"},
+        )
+        self.assertEqual(resp_upd.status, 200)
+        new_cfg = json.loads(upd_raw)["config"]
+        self.assertEqual(new_cfg["default_model"], "gpt-6.2-sol")
+        self.assertEqual(new_cfg["default_effort"], "xhigh")
+        self.assertTrue(any(p["id"] == "my-cfd" for p in new_cfg["presets"]))
+
+        # 3. Worker sends heartbeat advertising live models
+        resp_hb, hb_raw = self._req(
+            "POST",
+            "/api/v1/agent/workers/heartbeat",
+            body=json.dumps(
+                {
+                    "worker_id": "win-pc-codex",
+                    "name": "家里台式机 · Codex",
+                    "hostname": "WIN-PC",
+                    "codex_version": "codex-cli 0.180.0",
+                    "status": "idle",
+                    "models": [
+                        {
+                            "id": "gpt-6.3-astra",
+                            "displayName": "GPT-6.3-Astra",
+                            "defaultReasoningEffort": "high",
+                            "supportedReasoningEfforts": ["low", "medium", "high", "xhigh", "max"],
+                        }
+                    ],
+                },
+                ensure_ascii=False,
+            ).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        self.assertEqual(resp_hb.status, 200)
+        self.assertEqual(json.loads(hb_raw)["pending_count"], 0)
+
+        # 4. Phone enqueues an analysis job with overridden model/effort + injected extra prompt
+        resp_job, job_raw = self._req(
+            "POST",
+            "/api/v1/agent/jobs",
+            body=json.dumps(
+                {
+                    "paper_ids": ["p-cfd-01"],
+                    "preset_id": "my-cfd",
+                    "model": "gpt-6.3-astra",
+                    "effort": "max",
+                    "extra_instructions": "重点核对 Re=450 压降下降百分比来源。",
+                },
+                ensure_ascii=False,
+            ).encode("utf-8"),
+            headers={"Content-Type": "application/json", "X-PaperBase-Device": "Android"},
+        )
+        self.assertEqual(resp_job.status, 200)
+        job = json.loads(job_raw)["job"]
+        jid = job["id"]
+        self.assertEqual(job["status"], "queued")
+        self.assertEqual(job["model"], "gpt-6.3-astra")
+        self.assertEqual(job["effort"], "max")
+        self.assertIn("p-cfd-01", job["rendered_prompt"])
+        self.assertIn("重点核对 Re=450", job["rendered_prompt"])
+        self.assertIn("目标、对象、方法、定量误差与边界", job["rendered_prompt"])
+
+        # 5. Worker claims job atomically
+        resp_claim, claim_raw = self._req(
+            "POST",
+            "/api/v1/agent/jobs/claim",
+            body=json.dumps({"worker_id": "win-pc-codex", "worker_name": "家里台式机 · Codex"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        self.assertEqual(resp_claim.status, 200)
+        claimed = json.loads(claim_raw)["job"]
+        self.assertEqual(claimed["id"], jid)
+        self.assertEqual(claimed["status"], "running")
+
+        # Second claim while queue is empty returns null
+        _, empty_claim = self._req(
+            "POST",
+            "/api/v1/agent/jobs/claim",
+            body=json.dumps({"worker_id": "win-pc-codex"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        self.assertIsNone(json.loads(empty_claim)["job"])
+
+        # 6. Worker streams progress + completes job
+        resp_prog, prog_raw = self._req(
+            "POST",
+            f"/api/v1/agent/jobs/{jid}/progress",
+            body=json.dumps(
+                {
+                    "progress_phase": "正在精读原文第 1–2 页…",
+                    "log_append": "[11:20:01] ▶ MCP read_paper_pages\n",
+                    "codex_thread_id": "01a2-test-thread",
+                },
+                ensure_ascii=False,
+            ).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        self.assertEqual(resp_prog.status, 200)
+        self.assertFalse(json.loads(prog_raw)["cancel_requested"])
+
+        resp_done, done_raw = self._req(
+            "POST",
+            f"/api/v1/agent/jobs/{jid}/complete",
+            body=json.dumps(
+                {
+                    "status": "done",
+                    "result_summary": "已完成 p-cfd-01 深度解析并更新四要素核心概括。",
+                    "codex_thread_id": "01a2-test-thread",
+                },
+                ensure_ascii=False,
+            ).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        self.assertEqual(resp_done.status, 200)
+        done_job = json.loads(done_raw)["job"]
+        self.assertEqual(done_job["status"], "done")
+        self.assertEqual(done_job["codex_thread_id"], "01a2-test-thread")
+
+        # 7. Cancel a queued job & retry it with different effort
+        _, j2_raw = self._req(
+            "POST",
+            "/api/v1/agent/jobs",
+            body=json.dumps({"paper_ids": ["p-cfd-01"], "model": "gpt-6-luna", "effort": "low"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        j2_id = json.loads(j2_raw)["job"]["id"]
+        _, cancel_raw = self._req(
+            "POST",
+            f"/api/v1/agent/jobs/{j2_id}/cancel",
+            body=b"{}",
+            headers={"Content-Type": "application/json"},
+        )
+        self.assertEqual(json.loads(cancel_raw)["job"]["status"], "canceled")
+
+        _, retry_raw = self._req(
+            "POST",
+            f"/api/v1/agent/jobs/{j2_id}/retry",
+            body=json.dumps({"effort": "high"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        retried = json.loads(retry_raw)["job"]
+        self.assertEqual(retried["status"], "queued")
+        self.assertEqual(retried["effort"], "high")
+        self.assertNotEqual(retried["id"], j2_id)
+
+        # 8. Compact list endpoint omits heavy log_tail & rendered_prompt by default (saves mobile bandwidth)
+        _, compact_raw = self._req("GET", "/api/v1/agent/jobs?limit=10")
+        compact_done = next(j for j in json.loads(compact_raw)["jobs"] if j["id"] == jid)
+        self.assertEqual(compact_done["log_tail"], "")
+        self.assertEqual(compact_done["rendered_prompt"], "")
+
+        _, full_detail_raw = self._req("GET", f"/api/v1/agent/jobs/{jid}")
+        full_done = json.loads(full_detail_raw)["job"]
+        self.assertIn("read_paper_pages", full_done["log_tail"])
+        self.assertIn("重点核对 Re=450", full_done["rendered_prompt"])
+
 
 if __name__ == "__main__":
     unittest.main()

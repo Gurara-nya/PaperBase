@@ -285,7 +285,11 @@ MCP_TOOLS: list[dict[str, Any]] = [
                 "paper_id": {"type": "string", "description": "目标论文 ID"},
                 "summary": {
                     "type": "string",
-                    "description": "详实凝练的中文核心总结（建议 100~220 字：涵盖研究对象、方法/模型、关键工况范围、定量核心结论与误差）",
+                    "description": (
+                        "详实凝练的四要素中文核心概括（建议 150~260 字，逻辑连贯、不机械堆砌参数）："
+                        "必须清楚交代 1) 研究目标/为什么（解决什么痛点或科学问题）、2) 研究对象/是什么、"
+                        "3) 研究方法/怎么做（核心实验/模型与关键工况）、4) 效果与结论/怎么样（定量结果、机理与适用边界）"
+                    ),
                 },
                 "note": {
                     "type": "string",
@@ -427,7 +431,7 @@ MCP_TOOLS: list[dict[str, Any]] = [
                     "enum": ["replace", "append"],
                     "description": "replace（默认，整体更新笔记）或 append（在末尾追加）",
                 },
-                "summary": {"type": "string", "description": "可选：同时更新一句话核心总结"},
+                "summary": {"type": "string", "description": "可选：同时更新四要素核心概括（为什么/是什么/怎么做/怎么样，150~260字）"},
                 "tags": {"type": "array", "items": {"type": "string"}, "description": "可选：要补充的标签"},
             },
             "required": ["paper_id", "note"],
@@ -528,6 +532,8 @@ class PaperBaseMcpHandler:
             requested = str(params.get("protocolVersion", "2025-03-26"))
             proto = requested if requested in ("2025-03-26", "2024-11-05") else "2025-03-26"
             stats = self.db.stats()
+            agent_cfg = self.db.get_agent_config()
+            summary_spec = str(agent_cfg.get("summary_spec", "")).strip()
             return self._rpc_result(
                 req_id,
                 {
@@ -540,7 +546,8 @@ class PaperBaseMcpHandler:
                         "工作流建议：\n"
                         "1. 盘点待补全或总结过浅的论文：调用 `audit_library_gaps`。\n"
                         "2. 深度阅读某篇论文：调用 `get_paper` 查看现有档案，再调用 `read_paper_pages` 分段通读全文各页。\n"
-                        "3. 写回深度总结、结构化笔记与知识点：调用 `save_paper_knowledge`（每条 item 的 `quote` 必须逐字复制自 `read_paper_pages` 返回的当页原文，服务端会自动核验并实时同步到所有设备）。"
+                        "3. 写回深度总结、结构化笔记与知识点：调用 `save_paper_knowledge`（每条 item 的 `quote` 必须逐字复制自 `read_paper_pages` 返回的当页原文，服务端会自动核验并实时同步到所有设备）。\n"
+                        f"4. 核心概括 (`summary`) 现行规范：\n{summary_spec}"
                     ),
                 },
             )

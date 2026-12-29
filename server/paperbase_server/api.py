@@ -161,7 +161,7 @@ class PaperBaseRequestHandler(BaseHTTPRequestHandler):
             "Access-Control-Allow-Headers",
             "Authorization, Content-Type, Range, If-None-Match, If-Range, X-PaperBase-Device, X-Expected-Sha256",
         )
-        self.send_header("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, OPTIONS")
+        self.send_header("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, DELETE, OPTIONS")
         self.send_header(
             "Access-Control-Expose-Headers",
             "ETag, Content-Length, Content-Range, Accept-Ranges, X-PaperBase-Protocol, X-PaperBase-Sha256",
@@ -285,6 +285,24 @@ class PaperBaseRequestHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
+        if not self._check_auth():
+            return
+        m = re.match(r"^/api/v1/agent/jobs/([^/]+)$", path)
+        if m:
+            job_id = urllib.parse.unquote(m.group(1))
+            if not _SAFE_ID_RE.match(job_id):
+                self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "无效的任务 ID"})
+                return
+            try:
+                removed = self.app_server.db.delete_analysis_job(job_id)
+            except ValueError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+                return
+            if not removed:
+                self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "未找到该任务"})
+            else:
+                self._send_json(HTTPStatus.OK, {"ok": True, "deleted": job_id})
+            return
         self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": f"未知接口: {path}"})
 
     def do_HEAD(self) -> None:
@@ -361,6 +379,50 @@ class PaperBaseRequestHandler(BaseHTTPRequestHandler):
             except ValueError:
                 limit = 100
             self._send_json(HTTPStatus.OK, {"history": db.get_paper_history("", limit=limit)})
+            return
+
+        if path == "/api/v1/agent/config":
+            self._send_json(HTTPStatus.OK, {"ok": True, "config": db.get_agent_config()})
+            return
+
+        if path == "/api/v1/agent/workers":
+            self._send_json(HTTPStatus.OK, {"ok": True, "workers": db.list_workers()})
+            return
+
+        if path == "/api/v1/agent/jobs":
+            try:
+                limit = int(qs.get("limit", ["50"])[0])
+            except ValueError:
+                limit = 50
+            status_f = qs.get("status", [""])[0]
+            paper_f = qs.get("paper_id", [""])[0]
+            include_heavy = qs.get("include_logs", ["0"])[0] in ("1", "true", "yes")
+            self._send_json(
+                HTTPStatus.OK,
+                {
+                    "ok": True,
+                    "jobs": db.list_analysis_jobs(
+                        limit=limit,
+                        status=status_f,
+                        paper_id=paper_f,
+                        include_heavy=include_heavy,
+                    ),
+                    "workers": db.list_workers(),
+                },
+            )
+            return
+
+        jm = re.match(r"^/api/v1/agent/jobs/([^/]+)$", path)
+        if jm:
+            job_id = urllib.parse.unquote(jm.group(1))
+            if not _SAFE_ID_RE.match(job_id):
+                self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "无效的任务 ID"})
+                return
+            job = db.get_analysis_job(job_id)
+            if job is None:
+                self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "未找到该分析任务"})
+            else:
+                self._send_json(HTTPStatus.OK, {"ok": True, "job": job})
             return
 
         # Per-paper routes: /api/v1/papers/<id>[/...]
@@ -477,6 +539,96 @@ class PaperBaseRequestHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.OK, {"ok": True, "ingested": count, "seq": db.latest_seq()})
             return
 
+        if path == "/api/v1/agent/config":
+            payload = self._read_json_body(max_bytes=2 * 1024 * 1024)
+            if payload is None:
+                return
+            try:
+                cfg = db.update_agent_config(payload, actor=self.device_actor())
+            except ValueError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+                return
+            self._send_json(HTTPStatus.OK, {"ok": True, "config": cfg})
+            return
+
+        if path == "/api/v1/agent/workers/heartbeat":
+            payload = self._read_json_body(max_bytes=2 * 1024 * 1024)
+            if payload is None:
+                return
+            try:
+                res = db.heartbeat_worker(payload)
+            except ValueError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+                return
+            self._send_json(HTTPStatus.OK, res)
+            return
+
+        if path == "/api/v1/agent/jobs":
+            payload = self._read_json_body(max_bytes=4 * 1024 * 1024)
+            if payload is None:
+                return
+            try:
+                job = db.create_analysis_job(payload, actor=self.device_actor())
+            except ValueError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+                return
+            self._send_json(HTTPStatus.OK, {"ok": True, "job": job})
+            return
+
+        if path == "/api/v1/agent/jobs/claim":
+            payload = self._read_json_body(max_bytes=512 * 1024)
+            if payload is None:
+                return
+            try:
+                claimed = db.claim_next_analysis_job(
+                    worker_id=str(payload.get("worker_id", "")),
+                    worker_name=str(payload.get("worker_name", "")),
+                )
+            except ValueError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+                return
+            self._send_json(HTTPStatus.OK, {"ok": True, "job": claimed})
+            return
+
+        jm = re.match(r"^/api/v1/agent/jobs/([^/]+)/(progress|complete|cancel|retry)$", path)
+        if jm:
+            job_id = urllib.parse.unquote(jm.group(1))
+            action = jm.group(2)
+            if not _SAFE_ID_RE.match(job_id):
+                self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "无效的任务 ID"})
+                return
+            payload = self._read_json_body(max_bytes=4 * 1024 * 1024)
+            if payload is None:
+                return
+            try:
+                if action == "progress":
+                    res = db.update_analysis_job_progress(
+                        job_id,
+                        progress_phase=str(payload.get("progress_phase", "")),
+                        log_append=str(payload.get("log_append", "")),
+                        codex_thread_id=str(payload.get("codex_thread_id", "")),
+                    )
+                    self._send_json(HTTPStatus.OK, res)
+                elif action == "complete":
+                    job = db.complete_analysis_job(
+                        job_id,
+                        status=str(payload.get("status", "done")),
+                        result_summary=str(payload.get("result_summary", "")),
+                        error=str(payload.get("error", "")),
+                        log_append=str(payload.get("log_append", "")),
+                        codex_thread_id=str(payload.get("codex_thread_id", "")),
+                    )
+                    self._send_json(HTTPStatus.OK, {"ok": True, "job": job})
+                elif action == "cancel":
+                    job = db.cancel_analysis_job(job_id, actor=self.device_actor())
+                    self._send_json(HTTPStatus.OK, {"ok": True, "job": job})
+                else:
+                    job = db.retry_analysis_job(job_id, overrides=payload, actor=self.device_actor())
+                    self._send_json(HTTPStatus.OK, {"ok": True, "job": job})
+            except ValueError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+            return
+
         m = re.match(r"^/api/v1/papers/([^/]+)/qa$", path)
         if m:
             paper_id = urllib.parse.unquote(m.group(1))
@@ -508,6 +660,18 @@ class PaperBaseRequestHandler(BaseHTTPRequestHandler):
             return
         parsed = urllib.parse.urlsplit(self.path)
         path = parsed.path.rstrip("/") or "/"
+
+        if path == "/api/v1/agent/config":
+            payload = self._read_json_body(max_bytes=2 * 1024 * 1024)
+            if payload is None:
+                return
+            try:
+                cfg = self.app_server.db.update_agent_config(payload, actor=self.device_actor())
+            except ValueError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+                return
+            self._send_json(HTTPStatus.OK, {"ok": True, "config": cfg})
+            return
 
         m = re.match(r"^/api/v1/papers/([^/]+)/pdf$", path)
         if m:
@@ -595,20 +759,24 @@ class PaperBaseRequestHandler(BaseHTTPRequestHandler):
         if self.command == "HEAD":
             return
 
-        ev_queue: queue.Queue[int] = queue.Queue()
+        ev_queue: queue.Queue[tuple[str, Any]] = queue.Queue()
 
         def listener(seq: int) -> None:
-            ev_queue.put(seq)
+            ev_queue.put(("change", {"seq": seq}))
+
+        def agent_listener(payload: dict[str, Any]) -> None:
+            ev_queue.put(("agent", payload))
 
         db.add_change_listener(listener)
+        db.add_agent_listener(agent_listener)
         try:
             init_msg = f'event: connected\ndata: {{"seq": {db.latest_seq()}}}\n\n'.encode("utf-8")
             self.wfile.write(init_msg)
             self.wfile.flush()
             while not self.app_server.shutting_down.is_set():
                 try:
-                    seq = ev_queue.get(timeout=20.0)
-                    msg = f'event: change\ndata: {{"seq": {seq}}}\n\n'.encode("utf-8")
+                    ev_type, ev_data = ev_queue.get(timeout=20.0)
+                    msg = f"event: {ev_type}\ndata: {json.dumps(ev_data, ensure_ascii=False)}\n\n".encode("utf-8")
                     self.wfile.write(msg)
                     self.wfile.flush()
                 except queue.Empty:
@@ -618,6 +786,7 @@ class PaperBaseRequestHandler(BaseHTTPRequestHandler):
             pass
         finally:
             db.remove_change_listener(listener)
+            db.remove_agent_listener(agent_listener)
 
     def _handle_stream_pdf(self, paper_id: str, *, force: bool) -> None:
         """Streams PDF bytes on demand with RFC 9110 `Range: bytes=start-end`

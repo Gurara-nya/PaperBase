@@ -68,9 +68,17 @@ startup_timeout_sec = 30
 | `search_evidence` | 跨全库检索知识点（`knowledge_fts`）与全部论文原文页（`paper_pages_fts`），返回物理页码、原文证据与关联论断 |
 | `find_similar` | 按 `paper_id` 或主题描述查找概念与互引关系最接近的库内论文 |
 | `get_claim` | 查询跨论文科学论断及支持（`supports`）、限定（`qualifies`）、反驳（`refutes`）它的各篇原句证据 |
-| `save_paper_knowledge` | 将深度总结（`summary`）、结构化 Markdown 导读笔记（`note`，支持 `replace` / `append` / `keep`）、题录补全（`metadata`）、知识点（`items`）、概念（`concepts`）与跨篇论断（`claims`）直接写回 NAS SQLite 数据库；服务端自动逐句防幻觉核验并通过 SSE 实时同步到 Windows / macOS / Android 全设备 |
-| `update_paper_note` | 单独补充或重写某篇论文的深度阅读笔记与一句话总结（兼容别名 `add_note`） |
+| `save_paper_knowledge` | 将四要素核心概括（`summary`：研究目标/为什么、研究对象/是什么、研究方法/怎么做、效果与结论/怎么样）、结构化 Markdown 导读笔记（`note`，支持 `replace` / `append` / `keep`）、题录补全（`metadata`）、知识点（`items`）、概念（`concepts`）与跨篇论断（`claims`）直接写回 NAS SQLite 数据库；服务端自动逐句防幻觉核验并通过 SSE 实时同步到 Windows / macOS / Android 全设备 |
+| `update_paper_note` | 单独补充或重写某篇论文的深度阅读笔记与四要素核心概括（兼容别名 `add_note`） |
 | `submit_review` | 将外部 Agent 审阅稿件得到的逐条意见与库内证据写入数据库并同步到所有设备的“审阅”页 |
+
+### 方式二（进阶）：手机 / 桌面端远程触发本机 Codex 解析（v0.12.0+）
+
+NAS 服务端提供远程解析队列与跨设备同步提示词配置接口（`/api/v1/agent/config`、`/api/v1/agent/jobs`、`/api/v1/agent/workers/heartbeat`）。在装有 OpenAI Codex 的电脑上运行 `server/paperbase_codex_worker.py`（Windows 可用 `server/install_windows_worker.ps1` 一键注册开机自启）后，手机、平板或任意桌面端即可：
+
+- 远程选择 Codex 模型（自动同步电脑节点上报的实时模型列表）、思考等级（`low / medium / high / xhigh / max / ultra`）与提示词预设；
+- 在发起前临时注入最高优先级补充要求，或在「工具 → 远程 Agent 解析与提示词」中全局编辑四要素核心概括规范与自定义提示词预设；
+- 在手机上补全或替换 PDF 后一键发起重析，并实时查看执行日志、取消或修改参数重跑（电脑离线时任务自动排队，开机后继续执行）。
 
 ### 方式三：连接桌面端本地 Streamable HTTP MCP（默认 `http://127.0.0.1:7423/mcp`）
 

@@ -9,6 +9,7 @@ import '../../widgets/marks.dart';
 import '../../widgets/open.dart';
 import '../../widgets/paper_actions.dart';
 import '../../widgets/paper_cover.dart';
+import '../../widgets/remote_analyze_sheet.dart';
 import '../../widgets/split_pane.dart';
 import 'paper_info.dart';
 import 'paper_knowledge.dart';
@@ -185,6 +186,11 @@ class _DetailState extends ConsumerState<_Detail> {
       ),
     );
     final marks = ref.watch(highlightsProvider(paper.id)).length;
+    final activeRemoteJob = ref.watch(
+      remoteAgentProvider.select((s) => s.activeJobForPaper(paper.id)),
+    );
+    final canRemoteAnalyze =
+        !paper.demo && paper.kind != PaperKind.manuscript;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -274,8 +280,33 @@ class _DetailState extends ConsumerState<_Detail> {
                 paper,
               ], ref.read(settingsProvider).citationStyle),
             ),
+            if (canRemoteAnalyze)
+              TonalButton(
+                size: TonalButtonSize.bar,
+                glyph: PaperGlyphs.robot,
+                label: activeRemoteJob != null
+                    ? '解析中'
+                    : (context.isMobileView ? '解析' : 'Agent 解析'),
+                onPressed: activeRemoteJob != null
+                    ? () => showRemoteJobDetailSheet(
+                        context,
+                        ref,
+                        activeRemoteJob.id,
+                      )
+                    : () => showRemoteAnalyzeSheet(context, ref, [paper]),
+              ),
           ],
         ),
+        if (activeRemoteJob != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: RemoteJobCard(
+              job: activeRemoteJob,
+              compact: true,
+              onTap: () =>
+                  showRemoteJobDetailSheet(context, ref, activeRemoteJob.id),
+            ),
+          ),
         SpringReveal(
           visible: paper.reading == ReadState.reading,
           child: Padding(

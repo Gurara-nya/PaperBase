@@ -11,6 +11,7 @@ import '../../widgets/blocks.dart';
 import '../../widgets/marks.dart';
 import '../../widgets/open.dart';
 import '../../widgets/paper_actions.dart';
+import '../../widgets/remote_analyze_sheet.dart';
 
 /// Abstract, record, tags and collections of a paper, all of it editable.
 class PaperInfo extends ConsumerWidget {
@@ -82,23 +83,64 @@ class PaperInfo extends ConsumerWidget {
                 ),
                 if (!paper.hasFile)
                   TextButton(
-                    onPressed: () => unawaited(attachPdf(ref, paper)),
+                    onPressed: () =>
+                        unawaited(attachPdf(ref, paper, context: context)),
                     child: const Text('补上 PDF'),
                   ),
               ],
             ),
           ),
-        if (paper.summary.isNotEmpty)
+        if (paper.summary.isNotEmpty || !paper.demo)
           Stretch(
             key: const ValueKey('summary'),
-            title: '一句话',
-            trailing: paper.demo ? const DemoMark() : null,
+            title: '核心概括',
+            trailing: paper.demo
+                ? const DemoMark()
+                : Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 4,
+                    children: [
+                      if (paper.kind != PaperKind.manuscript)
+                        TextAction(
+                          paper.summary.isEmpty ? 'Agent 生成' : 'Agent 重写',
+                          onPressed: () => unawaited(
+                            showRemoteAnalyzeSheet(
+                              context,
+                              ref,
+                              [paper],
+                              initialPresetId: paper.summary.isEmpty
+                                  ? 'deep_full'
+                                  : 'summary_rewrite',
+                            ),
+                          ),
+                        ),
+                      TextAction(
+                        '编辑',
+                        onPressed: () => unawaited(
+                          _edit(
+                            context,
+                            ref,
+                            '核心概括',
+                            paper.summary,
+                            (own, text) => own.copyWith(summary: text),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
             child: Block(
-              child: ChangingText(
-                paper.summary,
-                maxLines: null,
-                style: AppTextStyle.subheadline.of(context),
-              ),
+              child: paper.summary.isNotEmpty
+                  ? ChangingText(
+                      paper.summary,
+                      maxLines: null,
+                      style: AppTextStyle.subheadline.of(context),
+                    )
+                  : Text(
+                      '尚未生成四要素核心概括（研究目标 / 研究对象 / 研究方法 / 效果与结论）。点击右上角「Agent 生成」或手动编辑。',
+                      style: AppTextStyle.footnote
+                          .of(context)
+                          .copyWith(color: colorScheme.onSurfaceVariant),
+                    ),
             ),
           ),
         if (paper.abstract.isNotEmpty)
@@ -306,9 +348,24 @@ class PaperInfo extends ConsumerWidget {
                         ].join(' · ')
                       : '',
                   hint: '没有 PDF，点这里补上',
-                  onPressed: paper.hasFile
+                  trailing: !paper.demo
+                      ? Text(
+                          paper.hasFile ? '更新 PDF' : '补上',
+                          style: AppTextStyle.caption1
+                              .of(context, emphasized: true)
+                              .copyWith(color: colorScheme.primary),
+                        )
+                      : null,
+                  onPressed: paper.demo
                       ? null
-                      : () => unawaited(attachPdf(ref, paper)),
+                      : () => unawaited(
+                          attachPdf(
+                            ref,
+                            paper,
+                            context: context,
+                            replace: paper.hasFile,
+                          ),
+                        ),
                 ),
                 FactRow(label: '入库', value: dateTimeText(paper.addedAt)),
                 if (paper.openedAt case final time?)

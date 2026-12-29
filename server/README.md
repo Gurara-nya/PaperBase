@@ -30,6 +30,14 @@
 
 经过原有令牌认证的 `POST /api/v1/notebook/sync` 接收 `since` 和 `changes`。每项修改包括 `id`、客户端已知的 `base` 版本、本次 `revision` 和 `data`。删除时显式传入 `data: null`。响应包含 `cursor` 和 `entries`，也会返回本次提交涉及的最新版本。重复提交同一版本不会生成新记录。两台设备并发写入同一条随记时，后提交的客户端保留本机副本。公共变更历史只记录操作类型与随记编号。
 
+## 远程 Agent 解析队列与可调提示词（v0.12.0 起）
+
+服务端新增 `agent_workers` 与 `analysis_jobs` 表及全局同步的提示词配置（`meta.agent_config_json`），使手机端、平板端与桌面端均可远程触发本机 Codex 解析文献，并在任意设备修改模型、思考等级、四要素核心概括规范与提示词模板：
+
+- `GET / PUT /api/v1/agent/config`：读写全局默认模型、思考等级（`low / medium / high / xhigh / max / ultra`）、四要素核心概括规范（研究目标/为什么、研究对象/是什么、研究方法/怎么做、效果与结论/怎么样）、内置与自定义提示词预设，并返回在线执行节点及其上报的实时模型列表。
+- `GET / POST /api/v1/agent/jobs`、`GET / DELETE /api/v1/agent/jobs/<id>`、`POST /api/v1/agent/jobs/<id>/(cancel|retry)`：从手机端或桌面端发起单篇/批量解析任务（支持临时注入最高优先级 `extra_instructions` 或覆盖完整提示词）、查看实时流式日志、取消或修改参数重跑。
+- `POST /api/v1/agent/workers/heartbeat`、`POST /api/v1/agent/jobs/claim`、`POST /api/v1/agent/jobs/<id>/(progress|complete)`：由本机后台守护进程 `server/paperbase_codex_worker.py` 调用；通过 `/api/v1/events` 的 `event: agent` 实现秒级接单与取消响应。Windows 一键注册开机自启：`powershell -ExecutionPolicy Bypass -File server/install_windows_worker.ps1`。
+
 ## 启动示例
 
 ```bash

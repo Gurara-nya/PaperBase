@@ -17,6 +17,7 @@ import '../data/pdf_source.dart';
 import '../model/model.dart';
 import 'base.dart';
 import 'library.dart';
+import 'remote_agent.dart';
 import 'notebook.dart';
 
 /// Incremented whenever the local PDF cache acquires, updates, or evicts a file.
@@ -655,6 +656,11 @@ class NasSyncNotifier extends Notifier<NasSyncStatus> {
               !_disposed &&
               ref.read(settingsProvider).nasEnabled &&
               ref.read(settingsProvider).hasNasEndpoint,
+          onAgentEvent: (event) {
+            if (!_disposed) {
+              ref.read(remoteAgentProvider.notifier).onAgentSseEvent(event);
+            }
+          },
         )
         .listen((serverSeq) {
           if (_disposed) {

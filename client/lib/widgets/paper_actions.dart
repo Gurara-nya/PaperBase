@@ -16,6 +16,7 @@ import '../data/citation.dart';
 import '../data/identifiers.dart';
 import '../data/importer.dart';
 import '../data/lumina_bridge.dart';
+import '../data/pdf_extractor.dart';
 import '../data/pdf_source.dart';
 import '../data/settings.dart';
 import '../model/model.dart';
@@ -24,6 +25,7 @@ import '../pages/paper/paper_notes.dart' show notesMarkdown;
 import '../state/state.dart';
 import '../ui/ui.dart';
 import 'open.dart';
+import 'remote_analyze_sheet.dart';
 
 /// What can be done with [papers], one or many, wherever they are shown.
 List<PopupMenuItem> paperMenuItems(
@@ -134,11 +136,22 @@ List<PopupMenuItem> paperMenuItems(
           ? () => processPapers(ref, papers)
           : null,
     ),
-    if (one != null && !one.hasFile)
+    if (papers.any((p) => !p.demo && p.kind != PaperKind.manuscript))
       PopupMenuItem(
-        label: '补上 PDF…',
+        label: papers.length == 1
+            ? '远程 Agent 解析…'
+            : '远程 Agent 批量解析（${papers.length} 篇）…',
+        glyph: PaperGlyphs.robot,
+        onPressed: () =>
+            unawaited(showRemoteAnalyzeSheet(context, ref, papers)),
+      ),
+    if (one != null && !one.demo)
+      PopupMenuItem(
+        label: one.hasFile ? '替换 / 更新 PDF…' : '补上 PDF…',
         glyph: AppGlyphs.importFile,
-        onPressed: () => unawaited(attachPdf(ref, one)),
+        onPressed: () => unawaited(
+          attachPdf(ref, one, context: context, replace: one.hasFile),
+        ),
       ),
     if (one != null)
       PopupMenuItem(
@@ -573,18 +586,93 @@ Future<void> addTag(
   }
 }
 
-Future<void> attachPdf(WidgetRef ref, Paper paper) async {
+Future<void> attachPdf(
+  WidgetRef ref,
+  Paper paper, {
+  BuildContext? context,
+  bool replace = false,
+}) async {
   final notifier = ref.read(libraryProvider.notifier);
-  final path = await pickFile('选择这篇论文的 PDF', 'pdf');
+  final path = await pickFile(
+    replace ? '选择新的 PDF 替换当前原文' : '选择这篇论文的 PDF',
+    'pdf',
+  );
   if (path == null) {
     return;
   }
   final problem = await notifier.attachFile(paper.id, path);
   await dropCopies([path]);
-  showMessage(
-    problem ?? '已补上原文',
-    level: problem == null ? BannerLevel.success : BannerLevel.error,
-  );
+  if (problem != null) {
+    showMessage(problem, level: BannerLevel.error);
+    return;
+  }
+
+  final store = ref.read(storeProvider);
+  var updated = ref.read(libraryProvider).papers[paper.id] ?? paper;
+  // Canonicalize copied (non-linked) PDFs to `papers/<id>.pdf` so replacing a
+  // PDF never leaves stale bytes at `papers/<id>.pdf` or orphan copies behind.
+  final canonicalRel = 'papers/${paper.id}.pdf';
+  if (updated.hasFile && !updated.linked && updated.file != canonicalRel) {
+    final srcPath = pdfPathOf(updated, store);
+    if (srcPath != null) {
+      final srcFile = File(srcPath);
+      final destFile = File(p.join(store.root.path, canonicalRel));
+      if (await srcFile.exists()) {
+        try {
+          await destFile.parent.create(recursive: true);
+          if (await destFile.exists()) {
+            await destFile.delete();
+          }
+          await srcFile.rename(destFile.path);
+          notifier.editPaper(
+            paper.id,
+            (own) => own.copyWith(file: canonicalRel),
+          );
+          updated = ref.read(libraryProvider).papers[paper.id] ?? updated;
+        } on FileSystemException {
+          // Fall back cleanly to the imported relative path.
+        }
+      }
+    }
+  }
+  // Clear stale cached extracted text so the updated PDF is freshly parsed.
+  final txtFile = textCacheFile(store, paper.id);
+  if (await txtFile.exists()) {
+    try {
+      await txtFile.delete();
+    } on FileSystemException {
+      // Ignore if file is locked.
+    }
+  }
+  if (updated.digest.isNotEmpty) {
+    ref.read(pdfCacheManagerProvider).recordLocalPdf(
+      paperId: updated.id,
+      sha256Hex: updated.digest,
+      bytes: updated.bytes,
+    );
+  }
+  final settings = ref.read(settingsProvider);
+  if (settings.nasEnabled && settings.hasNasEndpoint) {
+    unawaited(ref.read(nasSyncProvider.notifier).queuePdfUpload(updated.id));
+    showMessage(
+      replace
+          ? '已更新 PDF 并上传至 NAS · 点此立即用远程 Agent 重新解析'
+          : '已补上原文并上传至 NAS · 点此立即用远程 Agent 解析',
+      level: BannerLevel.success,
+      onTap: context != null && context.mounted
+          ? () => unawaited(
+              showRemoteAnalyzeSheet(
+                context,
+                ref,
+                [updated],
+                initialPresetId: 'pdf_updated',
+              ),
+            )
+          : null,
+    );
+  } else {
+    showMessage(replace ? '已更新原文 PDF' : '已补上原文', level: BannerLevel.success);
+  }
 }
 
 /// Opens the system's file manager with [path] picked out.

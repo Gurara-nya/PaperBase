@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/messages.dart';
+import '../../app/routes.dart';
 import '../../data/agent_workspace.dart';
 import '../../data/backend.dart';
 import '../../data/importer.dart';
@@ -16,6 +17,8 @@ import '../../widgets/empty.dart';
 import '../../widgets/marks.dart';
 import '../../widgets/open.dart';
 import '../../widgets/paper_cover.dart';
+import '../../widgets/remote_analyze_sheet.dart';
+import 'remote_agent_page.dart';
 import 'tools_page.dart';
 
 /// The line of papers on their way into the knowledge base.
@@ -29,6 +32,9 @@ class QueuePage extends ConsumerWidget {
     final backend = ref.watch(backendProvider);
     final waitsBackend = backend.missing.contains(BackendPart.indexing);
     final library = ref.watch(libraryProvider);
+    final settings = ref.watch(settingsProvider);
+    final remoteAgent = ref.watch(remoteAgentProvider);
+    final nasOk = settings.nasEnabled && settings.hasNasEndpoint;
     final current = library.papers[queue.current];
     final able = waiting.where(backend.canIndex).length;
     final failed = ref.watch(troublesProvider).failed;
@@ -97,6 +103,84 @@ class QueuePage extends ConsumerWidget {
                     ),
                 ],
               ),
+              if (nasOk)
+                Block(
+                  key: const ValueKey('remote-agent'),
+                  radius: ReadingLayout.cardRadius,
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 10,
+                    children: [
+                      Row(
+                        spacing: 8,
+                        children: [
+                          Pill(
+                            label: remoteAgent.hasOnlineWorker
+                                ? '远程 Codex 在线'
+                                : '远程 Codex 离线',
+                            dot: true,
+                            fill: remoteAgent.hasOnlineWorker
+                                ? context.colorScheme.successContainer
+                                : context.colorScheme.warningContainer,
+                            foreground: remoteAgent.hasOnlineWorker
+                                ? context.colorScheme.onSuccessContainer
+                                : context.colorScheme.onWarningContainer,
+                          ),
+                          const Spacer(),
+                          TextAction(
+                            '提示词与任务中心',
+                            onPressed: () =>
+                                pushPage<void>(context, const RemoteAgentPage()),
+                          ),
+                        ],
+                      ),
+                      Text(
+                        remoteAgent.hasActiveJobs
+                            ? '当前有 ${remoteAgent.activeJobs.length} 个远程解析任务正在执行或排队'
+                            : '可直接从手机或电脑远程触发家里电脑的 Codex 解析，自定义模型、思考等级与提示词。',
+                        style: AppTextStyle.footnote.of(context).copyWith(
+                          color: context.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 8,
+                        children: [
+                          if (externalWaiting.isNotEmpty)
+                            FilledButton.icon(
+                              onPressed: () => unawaited(
+                                showRemoteAnalyzeSheet(
+                                  context,
+                                  ref,
+                                  externalWaiting.take(10).toList(),
+                                ),
+                              ),
+                              icon: const GlyphIcon(
+                                PaperGlyphs.robot,
+                                size: 17,
+                              ),
+                              label: Text(
+                                '用远程 Codex 解析排队文献（${externalWaiting.length > 10 ? 10 : externalWaiting.length} 篇）',
+                              ),
+                            ),
+                          if (remoteAgent.activeJobs.isNotEmpty)
+                            TonalButton(
+                              glyph: AppGlyphs.logs,
+                              label: '查看运行日志',
+                              onPressed: () => unawaited(
+                                showRemoteJobDetailSheet(
+                                  context,
+                                  ref,
+                                  remoteAgent.activeJobs.first.id,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
               SpringSwap(
                 key: const ValueKey('now'),
                 child: current == null

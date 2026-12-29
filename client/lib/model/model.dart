@@ -5,5 +5,6 @@ export 'knowledge.dart';
 export 'memo.dart';
 export 'name.dart';
 export 'paper.dart';
+export 'remote_agent.dart';
 export 'review.dart';
 export 'sync_records.dart';

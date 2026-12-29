@@ -7,6 +7,7 @@ export 'library.dart';
 export 'nas_sync.dart';
 export 'nav.dart';
 export 'notebook.dart';
+export 'remote_agent.dart';
 export 'upkeep.dart';
 export 'watch.dart';
 export 'work.dart';

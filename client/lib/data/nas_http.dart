@@ -279,6 +279,47 @@ class NasHttpClient {
     }
   }
 
+  Future<Json> putJson(
+    String apiPath,
+    Json payload, {
+    Duration timeout = const Duration(seconds: 20),
+  }) async {
+    final base = await resolveBaseUri();
+    try {
+      final bytes = utf8.encode(jsonEncode(payload));
+      final req = await _http.putUrl(_endpoint(base, apiPath)).timeout(timeout);
+      _attachAuthHeaders(req);
+      req.headers.contentType = ContentType.json;
+      req.contentLength = bytes.length;
+      req.add(bytes);
+      final resp = await req.close().timeout(timeout);
+      final raw = await utf8.decodeStream(resp).timeout(timeout);
+      return _decodeJsonResponse(resp.statusCode, raw);
+    } on SocketException {
+      invalidateRoute();
+      rethrow;
+    }
+  }
+
+  Future<Json> deleteJson(
+    String apiPath, {
+    Duration timeout = const Duration(seconds: 15),
+  }) async {
+    final base = await resolveBaseUri();
+    try {
+      final req = await _http
+          .deleteUrl(_endpoint(base, apiPath))
+          .timeout(timeout);
+      _attachAuthHeaders(req);
+      final resp = await req.close().timeout(timeout);
+      final raw = await utf8.decodeStream(resp).timeout(timeout);
+      return _decodeJsonResponse(resp.statusCode, raw);
+    } on SocketException {
+      invalidateRoute();
+      rethrow;
+    }
+  }
+
   static Json _decodeJsonResponse(int status, String raw) {
     Object? decoded;
     try {
@@ -344,7 +385,11 @@ class NasHttpClient {
 
   /// Connects to `GET /api/v1/events` (SSE) and yields server `seq` numbers
   /// live whenever any device or external Agent updates the NAS database.
-  Stream<int> listenServerEvents({required bool Function() shouldRun}) async* {
+  /// Also forwards `event: agent` payloads to [onAgentEvent] when provided.
+  Stream<int> listenServerEvents({
+    required bool Function() shouldRun,
+    void Function(Json event)? onAgentEvent,
+  }) async* {
     final sseClient = HttpClient()
       ..connectionTimeout = const Duration(seconds: 10)
       ..idleTimeout = const Duration(minutes: 5);
@@ -366,9 +411,18 @@ class NasHttpClient {
           final lines = resp
               .transform(utf8.decoder)
               .transform(const LineSplitter());
+          var currentEvent = '';
           await for (final line in lines) {
             if (!shouldRun()) {
               break;
+            }
+            if (line.isEmpty) {
+              currentEvent = '';
+              continue;
+            }
+            if (line.startsWith('event:')) {
+              currentEvent = line.substring(6).trim();
+              continue;
             }
             if (line.startsWith('data:')) {
               final dataStr = line.substring(5).trim();
@@ -376,8 +430,13 @@ class NasHttpClient {
                 continue;
               }
               final parsed = jsonDecode(dataStr);
-              if (parsed is Map && parsed['seq'] is num) {
-                yield (parsed['seq'] as num).toInt();
+              if (parsed is Map) {
+                final map = parsed.cast<String, dynamic>();
+                if (currentEvent == 'agent') {
+                  onAgentEvent?.call(map);
+                } else if (map['seq'] is num) {
+                  yield (map['seq'] as num).toInt();
+                }
               }
             }
           }
@@ -667,6 +726,84 @@ class NasHttpClient {
       return sc;
     }
     return rpc;
+  }
+
+  // ------------------------------------------------------------------ Remote Agent Config & Analysis Jobs
+
+  Future<RemoteAgentConfig> fetchAgentConfig() async {
+    final res = await getJson('/api/v1/agent/config');
+    return RemoteAgentConfig.fromJson(res.object('config') ?? res);
+  }
+
+  Future<RemoteAgentConfig> updateAgentConfig(Json payload) async {
+    final res = await putJson('/api/v1/agent/config', payload);
+    return RemoteAgentConfig.fromJson(res.object('config') ?? res);
+  }
+
+  Future<({List<RemoteAnalysisJob> jobs, List<RemoteWorkerInfo> workers})>
+  fetchAgentJobs({int limit = 50, String status = '', String paperId = ''}) async {
+    final res = await getJson(
+      '/api/v1/agent/jobs',
+      query: {
+        'limit': '$limit',
+        if (status.trim().isNotEmpty) 'status': status.trim(),
+        if (paperId.trim().isNotEmpty) 'paper_id': paperId.trim(),
+      },
+    );
+    return (
+      jobs: res.list('jobs', RemoteAnalysisJob.fromJson),
+      workers: res.list('workers', RemoteWorkerInfo.fromJson),
+    );
+  }
+
+  Future<RemoteAnalysisJob> fetchAgentJob(String jobId) async {
+    final encoded = Uri.encodeComponent(jobId);
+    final res = await getJson('/api/v1/agent/jobs/$encoded');
+    final obj = res.object('job');
+    if (obj == null) {
+      throw const NasApiException('未返回有效的分析任务信息');
+    }
+    return RemoteAnalysisJob.fromJson(obj);
+  }
+
+  Future<RemoteAnalysisJob> createAgentJob(Json payload) async {
+    final res = await postJson('/api/v1/agent/jobs', payload);
+    final obj = res.object('job');
+    if (obj == null) {
+      throw const NasApiException('创建分析任务失败');
+    }
+    return RemoteAnalysisJob.fromJson(obj);
+  }
+
+  Future<RemoteAnalysisJob> cancelAgentJob(String jobId) async {
+    final encoded = Uri.encodeComponent(jobId);
+    final res = await postJson('/api/v1/agent/jobs/$encoded/cancel', const {});
+    final obj = res.object('job');
+    if (obj == null) {
+      throw const NasApiException('取消分析任务失败');
+    }
+    return RemoteAnalysisJob.fromJson(obj);
+  }
+
+  Future<RemoteAnalysisJob> retryAgentJob(
+    String jobId, {
+    Json? overrides,
+  }) async {
+    final encoded = Uri.encodeComponent(jobId);
+    final res = await postJson(
+      '/api/v1/agent/jobs/$encoded/retry',
+      overrides ?? const {},
+    );
+    final obj = res.object('job');
+    if (obj == null) {
+      throw const NasApiException('重试分析任务失败');
+    }
+    return RemoteAnalysisJob.fromJson(obj);
+  }
+
+  Future<void> deleteAgentJob(String jobId) async {
+    final encoded = Uri.encodeComponent(jobId);
+    await deleteJson('/api/v1/agent/jobs/$encoded');
   }
 
   void close() {

@@ -20,6 +20,18 @@ from datetime import datetime, timezone
 from typing import Any
 
 
+from .prompts import (
+    DEFAULT_CODEX_MODELS,
+    DEFAULT_EFFORT,
+    DEFAULT_MODEL,
+    DEFAULT_SUMMARY_SPEC,
+    default_agent_config,
+    merge_presets,
+    render_analysis_prompt,
+    resolve_preset_template,
+)
+
+
 def now_iso() -> str:
     return datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
 
@@ -67,6 +79,7 @@ class PaperBaseDB:
         self._local = threading.local()
         self._fts_tokenizer = "trigram"
         self._listeners: list[Any] = []
+        self._agent_listeners: list[Any] = []
         self._listeners_lock = threading.Lock()
         self._init_schema()
 
@@ -79,12 +92,30 @@ class PaperBaseDB:
             if cb in self._listeners:
                 self._listeners.remove(cb)
 
+    def add_agent_listener(self, cb: Any) -> None:
+        with self._listeners_lock:
+            self._agent_listeners.append(cb)
+
+    def remove_agent_listener(self, cb: Any) -> None:
+        with self._listeners_lock:
+            if cb in self._agent_listeners:
+                self._agent_listeners.remove(cb)
+
     def _notify_listeners(self, seq: int) -> None:
         with self._listeners_lock:
             targets = list(self._listeners)
         for cb in targets:
             try:
                 cb(seq)
+            except Exception:
+                pass
+
+    def _notify_agent_listeners(self, payload: dict[str, Any]) -> None:
+        with self._listeners_lock:
+            targets = list(self._agent_listeners)
+        for cb in targets:
+            try:
+                cb(payload)
             except Exception:
                 pass
 
@@ -308,6 +339,50 @@ class PaperBaseDB:
                     seq INTEGER NOT NULL UNIQUE,
                     data_json TEXT
                 );
+
+                CREATE TABLE IF NOT EXISTS agent_workers (
+                    worker_id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    hostname TEXT NOT NULL DEFAULT '',
+                    agent_kind TEXT NOT NULL DEFAULT 'codex',
+                    codex_version TEXT NOT NULL DEFAULT '',
+                    models_json TEXT NOT NULL DEFAULT '[]',
+                    default_model TEXT NOT NULL DEFAULT '',
+                    default_effort TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'idle',
+                    current_job_id TEXT NOT NULL DEFAULT '',
+                    last_seen_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS analysis_jobs (
+                    id TEXT PRIMARY KEY,
+                    paper_ids_json TEXT NOT NULL DEFAULT '[]',
+                    paper_titles_json TEXT NOT NULL DEFAULT '[]',
+                    mode TEXT NOT NULL DEFAULT 'deep_full',
+                    model TEXT NOT NULL DEFAULT '',
+                    effort TEXT NOT NULL DEFAULT '',
+                    prompt_template TEXT NOT NULL DEFAULT '',
+                    extra_instructions TEXT NOT NULL DEFAULT '',
+                    summary_spec TEXT NOT NULL DEFAULT '',
+                    rendered_prompt TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'queued',
+                    cancel_requested INTEGER NOT NULL DEFAULT 0,
+                    progress_phase TEXT NOT NULL DEFAULT '',
+                    log_tail TEXT NOT NULL DEFAULT '',
+                    result_summary TEXT NOT NULL DEFAULT '',
+                    error TEXT NOT NULL DEFAULT '',
+                    worker_id TEXT NOT NULL DEFAULT '',
+                    worker_name TEXT NOT NULL DEFAULT '',
+                    requested_by TEXT NOT NULL DEFAULT '',
+                    codex_thread_id TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    started_at TEXT NOT NULL DEFAULT '',
+                    finished_at TEXT NOT NULL DEFAULT '',
+                    updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_analysis_jobs_status ON analysis_jobs(status, created_at);
+                CREATE INDEX IF NOT EXISTS idx_analysis_jobs_created ON analysis_jobs(created_at DESC);
 
                 CREATE TABLE IF NOT EXISTS paper_history (
                     seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -795,6 +870,8 @@ class PaperBaseDB:
             "reviews": count("SELECT COUNT(*) FROM reviews WHERE deleted=0"),
             "notebook_seq": count("SELECT COALESCE(MAX(seq),0) FROM notebook"),
             "history_events": count("SELECT COUNT(*) FROM paper_history"),
+            "queued_jobs": count("SELECT COUNT(*) FROM analysis_jobs WHERE status='queued'"),
+            "running_jobs": count("SELECT COUNT(*) FROM analysis_jobs WHERE status='running'"),
         }
 
     # ------------------------------------------------------------------ serialization
@@ -2273,3 +2350,709 @@ class PaperBaseDB:
         tmp = target.with_suffix(target.suffix + ".tmp")
         tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
         os.replace(tmp, target)
+
+    # ------------------------------------------------------------------ Remote Agent Config, Workers & Jobs
+
+    @staticmethod
+    def _parse_iso_ts(raw: str) -> float:
+        try:
+            return datetime.fromisoformat(raw).timestamp()
+        except Exception:
+            return 0.0
+
+    def get_agent_config(self) -> dict[str, Any]:
+        """Returns global synced prompt & execution config, presets, and available models."""
+        cfg = default_agent_config()
+        row = self._conn().execute(
+            "SELECT value FROM meta WHERE key='agent_config_json'"
+        ).fetchone()
+        if row and row["value"]:
+            try:
+                saved = json.loads(row["value"])
+                if isinstance(saved, dict):
+                    for key in (
+                        "default_model",
+                        "default_effort",
+                        "active_preset_id",
+                        "summary_spec",
+                        "prompt_template",
+                        "custom_presets",
+                        "updated_at",
+                    ):
+                        if key in saved and saved[key] is not None:
+                            cfg[key] = saved[key]
+            except Exception:
+                pass
+        if not str(cfg.get("default_model", "")).strip():
+            cfg["default_model"] = DEFAULT_MODEL
+        if not str(cfg.get("default_effort", "")).strip():
+            cfg["default_effort"] = DEFAULT_EFFORT
+        if not str(cfg.get("summary_spec", "")).strip():
+            cfg["summary_spec"] = DEFAULT_SUMMARY_SPEC
+        presets = merge_presets(cfg)
+        if not str(cfg.get("prompt_template", "")).strip():
+            cfg["prompt_template"] = resolve_preset_template(cfg, str(cfg.get("active_preset_id", "deep_full")))
+
+        workers = self.list_workers()
+        live_models: list[dict[str, Any]] = []
+        for w in workers:
+            if w["online"] and w.get("models"):
+                live_models = w["models"]
+                break
+        if not live_models:
+            for w in workers:
+                if w.get("models"):
+                    live_models = w["models"]
+                    break
+        if not live_models:
+            live_models = [dict(m) for m in DEFAULT_CODEX_MODELS]
+
+        return {
+            **cfg,
+            "presets": presets,
+            "models": live_models,
+            "workers": workers,
+        }
+
+    def update_agent_config(self, payload: dict[str, Any], *, actor: str = "device") -> dict[str, Any]:
+        ts = now_iso()
+        with self._write_lock:
+            conn = self._conn()
+            if payload.get("reset_defaults"):
+                cfg = default_agent_config()
+                cfg["updated_at"] = ts
+            else:
+                current = self.get_agent_config()
+                cfg = {
+                    "default_model": current["default_model"],
+                    "default_effort": current["default_effort"],
+                    "active_preset_id": current["active_preset_id"],
+                    "summary_spec": current["summary_spec"],
+                    "prompt_template": current["prompt_template"],
+                    "custom_presets": current.get("custom_presets", []),
+                    "updated_at": ts,
+                }
+                if isinstance(payload.get("default_model"), str) and payload["default_model"].strip():
+                    cfg["default_model"] = payload["default_model"].strip()[:80]
+                if isinstance(payload.get("default_effort"), str) and payload["default_effort"].strip():
+                    cfg["default_effort"] = payload["default_effort"].strip().lower()[:32]
+                if isinstance(payload.get("active_preset_id"), str) and payload["active_preset_id"].strip():
+                    cfg["active_preset_id"] = payload["active_preset_id"].strip()[:64]
+                if isinstance(payload.get("summary_spec"), str):
+                    cfg["summary_spec"] = payload["summary_spec"].strip() or DEFAULT_SUMMARY_SPEC
+                if isinstance(payload.get("prompt_template"), str):
+                    cfg["prompt_template"] = payload["prompt_template"].strip()
+                if isinstance(payload.get("custom_presets"), list):
+                    cleaned: list[dict[str, Any]] = []
+                    seen: set[str] = set()
+                    for raw in payload["custom_presets"]:
+                        if not isinstance(raw, dict):
+                            continue
+                        pid = str(raw.get("id", "")).strip()[:64]
+                        name = str(raw.get("name", "")).strip()[:64]
+                        tmpl = str(raw.get("template", "")).strip()
+                        if not pid or not name or not tmpl or pid in seen:
+                            continue
+                        seen.add(pid)
+                        cleaned.append(
+                            {
+                                "id": pid,
+                                "name": name,
+                                "description": str(raw.get("description", "")).strip()[:160],
+                                "template": tmpl,
+                            }
+                        )
+                    cfg["custom_presets"] = cleaned
+                if not cfg["prompt_template"]:
+                    cfg["prompt_template"] = resolve_preset_template(cfg, cfg["active_preset_id"])
+
+            conn.execute(
+                "INSERT OR REPLACE INTO meta (key, value) VALUES ('agent_config_json', ?)",
+                (json.dumps(cfg, ensure_ascii=False),),
+            )
+            conn.commit()
+        self._notify_agent_listeners({"action": "config_updated", "actor": actor, "updated_at": ts})
+        return self.get_agent_config()
+
+    def list_workers(self, online_window_sec: float = 50.0) -> list[dict[str, Any]]:
+        now_ts = time.time()
+        rows = self._conn().execute(
+            "SELECT * FROM agent_workers ORDER BY last_seen_at DESC"
+        ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            age = max(0.0, now_ts - self._parse_iso_ts(str(r["last_seen_at"])))
+            online = age <= online_window_sec
+            try:
+                models = json.loads(r["models_json"] or "[]")
+            except Exception:
+                models = []
+            out.append(
+                {
+                    "worker_id": r["worker_id"],
+                    "name": r["name"],
+                    "hostname": r["hostname"],
+                    "agent_kind": r["agent_kind"],
+                    "codex_version": r["codex_version"],
+                    "models": models if isinstance(models, list) else [],
+                    "default_model": r["default_model"],
+                    "default_effort": r["default_effort"],
+                    "status": r["status"] if online else "offline",
+                    "current_job_id": r["current_job_id"] if online else "",
+                    "online": online,
+                    "age_sec": round(age, 1),
+                    "last_seen_at": r["last_seen_at"],
+                }
+            )
+        return out
+
+    def heartbeat_worker(self, payload: dict[str, Any]) -> dict[str, Any]:
+        worker_id = str(payload.get("worker_id", "")).strip()[:80]
+        if not worker_id:
+            raise ValueError("缺少 worker_id")
+        name = str(payload.get("name", "")).strip()[:80] or worker_id
+        hostname = str(payload.get("hostname", "")).strip()[:80]
+        agent_kind = str(payload.get("agent_kind", "codex")).strip()[:32] or "codex"
+        codex_version = str(payload.get("codex_version", "")).strip()[:80]
+        models = payload.get("models")
+        models_json = json.dumps(models, ensure_ascii=False) if isinstance(models, list) else "[]"
+        default_model = str(payload.get("default_model", "")).strip()[:80]
+        default_effort = str(payload.get("default_effort", "")).strip()[:32]
+        status = str(payload.get("status", "idle")).strip()[:24] or "idle"
+        current_job_id = str(payload.get("current_job_id", "")).strip()[:80]
+        ts = now_iso()
+
+        with self._write_lock:
+            conn = self._conn()
+            prev = conn.execute(
+                "SELECT models_json, status FROM agent_workers WHERE worker_id=?",
+                (worker_id,),
+            ).fetchone()
+            if models is None and prev is not None:
+                models_json = prev["models_json"]
+            conn.execute(
+                """
+                INSERT INTO agent_workers (
+                    worker_id, name, hostname, agent_kind, codex_version, models_json,
+                    default_model, default_effort, status, current_job_id, last_seen_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(worker_id) DO UPDATE SET
+                    name=excluded.name,
+                    hostname=excluded.hostname,
+                    agent_kind=excluded.agent_kind,
+                    codex_version=CASE WHEN excluded.codex_version!='' THEN excluded.codex_version ELSE agent_workers.codex_version END,
+                    models_json=CASE WHEN excluded.models_json!='[]' THEN excluded.models_json ELSE agent_workers.models_json END,
+                    default_model=CASE WHEN excluded.default_model!='' THEN excluded.default_model ELSE agent_workers.default_model END,
+                    default_effort=CASE WHEN excluded.default_effort!='' THEN excluded.default_effort ELSE agent_workers.default_effort END,
+                    status=excluded.status,
+                    current_job_id=excluded.current_job_id,
+                    last_seen_at=excluded.last_seen_at,
+                    updated_at=excluded.updated_at
+                """,
+                (
+                    worker_id,
+                    name,
+                    hostname,
+                    agent_kind,
+                    codex_version,
+                    models_json,
+                    default_model,
+                    default_effort,
+                    status,
+                    current_job_id,
+                    ts,
+                    ts,
+                ),
+            )
+            # If worker reports idle (e.g., restarted after crash), fail orphaned running jobs owned by it
+            if status == "idle" and not current_job_id:
+                conn.execute(
+                    """
+                    UPDATE analysis_jobs
+                    SET status='failed', error='执行节点已重启，任务被中断，请点击重试',
+                        progress_phase='执行中断', finished_at=?, updated_at=?
+                    WHERE worker_id=? AND status='running'
+                    """,
+                    (ts, ts, worker_id),
+                )
+
+            pending_count = int(
+                conn.execute("SELECT COUNT(*) FROM analysis_jobs WHERE status='queued'").fetchone()[0]
+            )
+            cancel_requested = False
+            if current_job_id:
+                jrow = conn.execute(
+                    "SELECT cancel_requested, status FROM analysis_jobs WHERE id=?",
+                    (current_job_id,),
+                ).fetchone()
+                if jrow and (bool(jrow["cancel_requested"]) or jrow["status"] == "canceled"):
+                    cancel_requested = True
+            conn.commit()
+            status_changed = prev is None or prev["status"] != status
+
+        if status_changed:
+            self._notify_agent_listeners({"action": "worker_status", "worker_id": worker_id, "status": status})
+        return {
+            "ok": True,
+            "worker_id": worker_id,
+            "pending_count": pending_count,
+            "cancel_requested": cancel_requested,
+            "server_time": ts,
+        }
+
+    @staticmethod
+    def _job_row_to_dict(row: sqlite3.Row, *, include_heavy: bool = True) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "paper_ids": json.loads(row["paper_ids_json"] or "[]"),
+            "paper_titles": json.loads(row["paper_titles_json"] or "[]"),
+            "mode": row["mode"],
+            "model": row["model"],
+            "effort": row["effort"],
+            "prompt_template": row["prompt_template"] if include_heavy else "",
+            "extra_instructions": row["extra_instructions"],
+            "summary_spec": row["summary_spec"] if include_heavy else "",
+            "rendered_prompt": row["rendered_prompt"] if include_heavy else "",
+            "status": row["status"],
+            "cancel_requested": bool(row["cancel_requested"]),
+            "progress_phase": row["progress_phase"],
+            "log_tail": row["log_tail"] if include_heavy else "",
+            "result_summary": row["result_summary"],
+            "error": row["error"],
+            "worker_id": row["worker_id"],
+            "worker_name": row["worker_name"],
+            "requested_by": row["requested_by"],
+            "codex_thread_id": row["codex_thread_id"],
+            "created_at": row["created_at"],
+            "started_at": row["started_at"],
+            "finished_at": row["finished_at"],
+            "updated_at": row["updated_at"],
+        }
+
+    def _reap_stale_running_jobs(self, *, stale_job_sec: float = 600.0, worker_offline_sec: float = 120.0) -> int:
+        """Marks orphaned `running` jobs as failed if their worker went offline
+        abruptly (e.g. PC powered off) and no progress arrived for > stale_job_sec."""
+        now_ts = time.time()
+        reaped = 0
+        ts = now_iso()
+        with self._write_lock:
+            conn = self._conn()
+            running_rows = conn.execute(
+                "SELECT id, worker_id, updated_at FROM analysis_jobs WHERE status='running'"
+            ).fetchall()
+            if not running_rows:
+                return 0
+            worker_seen = {
+                r["worker_id"]: self._parse_iso_ts(str(r["last_seen_at"]))
+                for r in conn.execute("SELECT worker_id, last_seen_at FROM agent_workers").fetchall()
+            }
+            for r in running_rows:
+                job_age = max(0.0, now_ts - self._parse_iso_ts(str(r["updated_at"])))
+                wid = str(r["worker_id"] or "")
+                worker_age = max(0.0, now_ts - worker_seen.get(wid, 0.0)) if wid else stale_job_sec + 1.0
+                if job_age > stale_job_sec and worker_age > worker_offline_sec:
+                    conn.execute(
+                        """
+                        UPDATE analysis_jobs
+                        SET status='failed',
+                            progress_phase='执行节点离线超时',
+                            error='电脑执行节点长时间无响应或已关机，任务已自动中止，请重新执行',
+                            finished_at=?, updated_at=?
+                        WHERE id=? AND status='running'
+                        """,
+                        (ts, ts, r["id"]),
+                    )
+                    reaped += 1
+            if reaped > 0:
+                conn.commit()
+        if reaped > 0:
+            self._notify_agent_listeners({"action": "jobs_reaped", "count": reaped})
+        return reaped
+
+    def create_analysis_job(self, payload: dict[str, Any], *, actor: str = "device") -> dict[str, Any]:
+        raw_ids = payload.get("paper_ids")
+        if raw_ids is None and payload.get("paper_id"):
+            raw_ids = [payload["paper_id"]]
+        if not isinstance(raw_ids, list):
+            raise ValueError("paper_ids 必须是非空数组")
+        paper_ids = list(dict.fromkeys(str(pid).strip() for pid in raw_ids if str(pid).strip()))
+        if not paper_ids:
+            raise ValueError("请至少选择一篇文献")
+        if len(paper_ids) > 50:
+            raise ValueError("单次任务最多包含 50 篇文献")
+
+        cfg = self.get_agent_config()
+        mode = str(payload.get("mode") or payload.get("preset_id") or cfg["active_preset_id"]).strip()[:64]
+        model = str(payload.get("model") or cfg["default_model"]).strip()[:80] or DEFAULT_MODEL
+        effort = str(payload.get("effort") or cfg["default_effort"]).strip().lower()[:32] or DEFAULT_EFFORT
+        summary_spec = str(payload.get("summary_spec") or cfg["summary_spec"]).strip() or DEFAULT_SUMMARY_SPEC
+        extra_instructions = str(payload.get("extra_instructions") or "").strip()
+
+        custom_prompt = str(payload.get("custom_prompt") or "").strip()
+        if custom_prompt:
+            prompt_template = custom_prompt
+        elif payload.get("prompt_template") is not None and str(payload.get("prompt_template")).strip():
+            prompt_template = str(payload["prompt_template"]).strip()
+        elif mode == cfg.get("active_preset_id") and str(cfg.get("prompt_template", "")).strip():
+            prompt_template = str(cfg["prompt_template"]).strip()
+        else:
+            prompt_template = resolve_preset_template(cfg, mode)
+
+        ts = now_iso()
+        job_id = f"job_{int(time.time() * 1000):x}_{os.urandom(3).hex()}"
+
+        with self._write_lock:
+            conn = self._conn()
+            papers_meta: list[dict[str, Any]] = []
+            titles: list[str] = []
+            for pid in paper_ids:
+                row = conn.execute(
+                    """
+                    SELECT p.*,
+                           (SELECT COUNT(*) FROM paper_pages pg WHERE pg.paper_id=p.id) AS pg_cnt
+                    FROM papers p WHERE p.id=? AND p.deleted=0
+                    """,
+                    (pid,),
+                ).fetchone()
+                if row is None:
+                    raise ValueError(f"NAS 数据库中未找到文献 {pid}，请先同步后再发起解析")
+                if row["kind"] == "manuscript":
+                    raise ValueError(f"文献 {pid} 是待审稿件，不进入知识抽取队列")
+                titles.append(str(row["title"] or pid))
+                papers_meta.append(
+                    {
+                        "id": row["id"],
+                        "title": row["title"],
+                        "authors": json.loads(row["authors_json"] or "[]"),
+                        "year": row["year"],
+                        "venue": row["venue"],
+                        "pages": row["pages"],
+                        "indexed_pages": row["pg_cnt"],
+                    }
+                )
+
+            rendered = render_analysis_prompt(
+                papers=papers_meta,
+                template=prompt_template,
+                summary_spec=summary_spec,
+                extra_instructions=extra_instructions,
+            )
+
+            workers = self.list_workers()
+            any_online = any(w["online"] for w in workers)
+            init_phase = "已入队，等待电脑执行节点接单" if any_online else "已入队（电脑执行节点离线，开机后自动执行）"
+
+            conn.execute(
+                """
+                INSERT INTO analysis_jobs (
+                    id, paper_ids_json, paper_titles_json, mode, model, effort,
+                    prompt_template, extra_instructions, summary_spec, rendered_prompt,
+                    status, cancel_requested, progress_phase, log_tail, result_summary,
+                    error, worker_id, worker_name, requested_by, codex_thread_id,
+                    created_at, started_at, finished_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 0, ?, '', '', '', '', '', ?, '', ?, '', '', ?)
+                """,
+                (
+                    job_id,
+                    json.dumps(paper_ids, ensure_ascii=False),
+                    json.dumps(titles, ensure_ascii=False),
+                    mode,
+                    model,
+                    effort,
+                    prompt_template,
+                    extra_instructions,
+                    summary_spec,
+                    rendered,
+                    init_phase,
+                    actor,
+                    ts,
+                    ts,
+                ),
+            )
+            conn.commit()
+            created = self._job_row_to_dict(
+                conn.execute("SELECT * FROM analysis_jobs WHERE id=?", (job_id,)).fetchone()
+            )
+
+        self._notify_agent_listeners({"action": "job_queued", "job_id": job_id, "paper_ids": paper_ids})
+        return created
+
+    def list_analysis_jobs(
+        self,
+        *,
+        limit: int = 50,
+        status: str = "",
+        paper_id: str = "",
+        include_heavy: bool = False,
+    ) -> list[dict[str, Any]]:
+        self._reap_stale_running_jobs()
+        lim = max(1, min(int(limit), 200))
+        conn = self._conn()
+        sql = "SELECT * FROM analysis_jobs"
+        params: list[Any] = []
+        where: list[str] = []
+        if status.strip():
+            where.append("status=?")
+            params.append(status.strip())
+        if where:
+            sql += " WHERE " + " AND ".join(where)
+        sql += " ORDER BY created_at DESC LIMIT ?"
+        params.append(lim if not paper_id.strip() else max(lim * 4, 200))
+        rows = conn.execute(sql, params).fetchall()
+        jobs = [self._job_row_to_dict(r, include_heavy=include_heavy) for r in rows]
+        pid_filter = paper_id.strip()
+        if pid_filter:
+            jobs = [j for j in jobs if pid_filter in j["paper_ids"]][:lim]
+        return jobs
+
+    def get_analysis_job(self, job_id: str) -> dict[str, Any] | None:
+        row = self._conn().execute("SELECT * FROM analysis_jobs WHERE id=?", (job_id,)).fetchone()
+        return self._job_row_to_dict(row) if row else None
+
+    def claim_next_analysis_job(self, *, worker_id: str, worker_name: str = "") -> dict[str, Any] | None:
+        self._reap_stale_running_jobs()
+        wid = worker_id.strip()[:80]
+        if not wid:
+            raise ValueError("缺少 worker_id")
+        wname = worker_name.strip()[:80] or wid
+        ts = now_iso()
+        claimed: dict[str, Any] | None = None
+        with self._write_lock:
+            conn = self._conn()
+            row = conn.execute(
+                """
+                SELECT id FROM analysis_jobs
+                WHERE status='queued' AND cancel_requested=0
+                ORDER BY created_at ASC
+                LIMIT 1
+                """
+            ).fetchone()
+            if row is not None:
+                jid = row["id"]
+                cur = conn.execute(
+                    """
+                    UPDATE analysis_jobs
+                    SET status='running', worker_id=?, worker_name=?,
+                        progress_phase='已接单，正在启动 Codex…',
+                        started_at=?, updated_at=?
+                    WHERE id=? AND status='queued'
+                    """,
+                    (wid, wname, ts, ts, jid),
+                )
+                if cur.rowcount > 0:
+                    conn.execute(
+                        """
+                        UPDATE agent_workers
+                        SET status='busy', current_job_id=?, last_seen_at=?, updated_at=?
+                        WHERE worker_id=?
+                        """,
+                        (jid, ts, ts, wid),
+                    )
+                    conn.commit()
+                    claimed = self._job_row_to_dict(
+                        conn.execute("SELECT * FROM analysis_jobs WHERE id=?", (jid,)).fetchone()
+                    )
+        if claimed is not None:
+            self._notify_agent_listeners(
+                {"action": "job_started", "job_id": claimed["id"], "worker_id": wid}
+            )
+        return claimed
+
+    def update_analysis_job_progress(
+        self,
+        job_id: str,
+        *,
+        progress_phase: str = "",
+        log_append: str = "",
+        codex_thread_id: str = "",
+    ) -> dict[str, Any]:
+        ts = now_iso()
+        phase_changed = False
+        with self._write_lock:
+            conn = self._conn()
+            row = conn.execute("SELECT * FROM analysis_jobs WHERE id=?", (job_id,)).fetchone()
+            if row is None:
+                raise ValueError(f"未找到任务 {job_id}")
+            new_phase = progress_phase.strip()[:160] if progress_phase.strip() else row["progress_phase"]
+            phase_changed = new_phase != row["progress_phase"]
+            new_log = row["log_tail"] or ""
+            if log_append:
+                new_log = (new_log + log_append)[-32768:]
+            new_tid = codex_thread_id.strip()[:120] or row["codex_thread_id"]
+            conn.execute(
+                """
+                UPDATE analysis_jobs
+                SET progress_phase=?, log_tail=?, codex_thread_id=?, updated_at=?
+                WHERE id=?
+                """,
+                (new_phase, new_log, new_tid, ts, job_id),
+            )
+            if row["worker_id"]:
+                conn.execute(
+                    "UPDATE agent_workers SET last_seen_at=?, updated_at=? WHERE worker_id=?",
+                    (ts, ts, row["worker_id"]),
+                )
+            conn.commit()
+            cancel_req = bool(row["cancel_requested"]) or row["status"] == "canceled"
+
+        if phase_changed or log_append:
+            self._notify_agent_listeners(
+                {"action": "job_progress", "job_id": job_id, "progress_phase": new_phase}
+            )
+        return {"ok": True, "job_id": job_id, "cancel_requested": cancel_req}
+
+    def complete_analysis_job(
+        self,
+        job_id: str,
+        *,
+        status: str,
+        result_summary: str = "",
+        error: str = "",
+        log_append: str = "",
+        codex_thread_id: str = "",
+    ) -> dict[str, Any]:
+        final_status = status.strip().lower()
+        if final_status not in ("done", "failed", "canceled"):
+            raise ValueError("status 必须是 done、failed 或 canceled")
+        ts = now_iso()
+        last_seq = 0
+        with self._write_lock:
+            conn = self._conn()
+            row = conn.execute("SELECT * FROM analysis_jobs WHERE id=?", (job_id,)).fetchone()
+            if row is None:
+                raise ValueError(f"未找到任务 {job_id}")
+            new_log = row["log_tail"] or ""
+            if log_append:
+                new_log = (new_log + log_append)[-32768:]
+            new_tid = codex_thread_id.strip()[:120] or row["codex_thread_id"]
+            phase = {
+                "done": "解析完成并已同步至 NAS",
+                "failed": "解析失败",
+                "canceled": "已取消",
+            }[final_status]
+            conn.execute(
+                """
+                UPDATE analysis_jobs
+                SET status=?, progress_phase=?, result_summary=?, error=?,
+                    log_tail=?, codex_thread_id=?, finished_at=?, updated_at=?
+                WHERE id=?
+                """,
+                (
+                    final_status,
+                    phase,
+                    result_summary.strip()[:8000],
+                    error.strip()[:4000],
+                    new_log,
+                    new_tid,
+                    ts,
+                    ts,
+                    job_id,
+                ),
+            )
+            if row["worker_id"]:
+                conn.execute(
+                    """
+                    UPDATE agent_workers
+                    SET status='idle', current_job_id='', last_seen_at=?, updated_at=?
+                    WHERE worker_id=? AND current_job_id=?
+                    """,
+                    (ts, ts, row["worker_id"], job_id),
+                )
+            if final_status == "done":
+                paper_ids = json.loads(row["paper_ids_json"] or "[]")
+                for pid in paper_ids:
+                    last_seq = self._record_event(
+                        conn,
+                        paper_id=pid,
+                        entity_type="agent_job",
+                        entity_id=job_id,
+                        action="analyze",
+                        summary=f"远程 Codex ({row['model']}/{row['effort']}) 解析完成",
+                        actor=row["worker_name"] or "Codex-Worker",
+                        ts=ts,
+                    )
+            conn.commit()
+            updated = self._job_row_to_dict(
+                conn.execute("SELECT * FROM analysis_jobs WHERE id=?", (job_id,)).fetchone()
+            )
+
+        if last_seq > 0:
+            self._notify_listeners(last_seq)
+        self._notify_agent_listeners(
+            {"action": "job_finished", "job_id": job_id, "status": final_status}
+        )
+        return updated
+
+    def cancel_analysis_job(self, job_id: str, *, actor: str = "device") -> dict[str, Any]:
+        ts = now_iso()
+        with self._write_lock:
+            conn = self._conn()
+            row = conn.execute("SELECT * FROM analysis_jobs WHERE id=?", (job_id,)).fetchone()
+            if row is None:
+                raise ValueError(f"未找到任务 {job_id}")
+            if row["status"] == "queued":
+                conn.execute(
+                    """
+                    UPDATE analysis_jobs
+                    SET status='canceled', cancel_requested=1, progress_phase='已取消',
+                        finished_at=?, updated_at=?
+                    WHERE id=?
+                    """,
+                    (ts, ts, job_id),
+                )
+            elif row["status"] == "running":
+                conn.execute(
+                    """
+                    UPDATE analysis_jobs
+                    SET cancel_requested=1, progress_phase='正在请求执行节点中止…', updated_at=?
+                    WHERE id=?
+                    """,
+                    (ts, job_id),
+                )
+            conn.commit()
+            updated = self._job_row_to_dict(
+                conn.execute("SELECT * FROM analysis_jobs WHERE id=?", (job_id,)).fetchone()
+            )
+        self._notify_agent_listeners({"action": "job_canceled", "job_id": job_id, "actor": actor})
+        return updated
+
+    def retry_analysis_job(
+        self,
+        job_id: str,
+        *,
+        overrides: dict[str, Any] | None = None,
+        actor: str = "device",
+    ) -> dict[str, Any]:
+        old = self.get_analysis_job(job_id)
+        if old is None:
+            raise ValueError(f"未找到任务 {job_id}")
+        ov = overrides or {}
+        return self.create_analysis_job(
+            {
+                "paper_ids": old["paper_ids"],
+                "mode": ov.get("mode") or old["mode"],
+                "model": ov.get("model") or old["model"],
+                "effort": ov.get("effort") or old["effort"],
+                "prompt_template": ov.get("prompt_template") or old["prompt_template"],
+                "extra_instructions": (
+                    ov["extra_instructions"]
+                    if "extra_instructions" in ov
+                    else old["extra_instructions"]
+                ),
+                "summary_spec": ov.get("summary_spec") or old["summary_spec"],
+            },
+            actor=actor,
+        )
+
+    def delete_analysis_job(self, job_id: str) -> bool:
+        with self._write_lock:
+            conn = self._conn()
+            row = conn.execute("SELECT status FROM analysis_jobs WHERE id=?", (job_id,)).fetchone()
+            if row is None:
+                return False
+            if row["status"] == "running":
+                raise ValueError("运行中的任务请先取消再删除")
+            conn.execute("DELETE FROM analysis_jobs WHERE id=?", (job_id,))
+            conn.commit()
+        self._notify_agent_listeners({"action": "job_deleted", "job_id": job_id})
+        return True

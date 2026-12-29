@@ -1,2 +1,2 @@
 /// Semantic version shared by the updater, HTTP clients and local MCP server.
-const kCurrentAppVersion = '0.11.0';
+const kCurrentAppVersion = '0.12.0';

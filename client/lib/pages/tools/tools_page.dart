@@ -16,6 +16,7 @@ import 'intake_page.dart';
 import 'nas_sync_page.dart';
 import 'queue_page.dart';
 import 'reading_page.dart';
+import 'remote_agent_page.dart';
 import 'shortcuts_page.dart';
 import 'storage_page.dart';
 import 'theme_page.dart';
@@ -40,6 +41,7 @@ class ToolsPage extends ConsumerWidget {
     );
     final service = ref.watch(agentServiceProvider);
     final nasSync = ref.watch(nasSyncProvider);
+    final remoteAgent = ref.watch(remoteAgentProvider);
     final hasAiKey = ref.watch(
       aiApiKeyProvider.select((k) => k.trim().isNotEmpty),
     );
@@ -104,6 +106,20 @@ class ToolsPage extends ConsumerWidget {
           generateSection(
             title: 'Agent',
             items: [
+              ListItem.open(
+                leading: const GlyphIcon(PaperGlyphs.robot),
+                title: const Text(RemoteAgentPage.title),
+                trailing: value(
+                  !settings.nasEnabled || !settings.hasNasEndpoint
+                      ? '未连 NAS'
+                      : remoteAgent.hasActiveJobs
+                      ? '${remoteAgent.activeJobs.length} 个解析中'
+                      : remoteAgent.hasOnlineWorker
+                      ? 'Codex 在线'
+                      : '节点离线',
+                ),
+                widget: const RemoteAgentPage(),
+              ),
               ListItem.open(
                 leading: const GlyphIcon(AppGlyphs.sparkle),
                 title: const Text(AiSettingsPage.title),
