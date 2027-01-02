@@ -16,6 +16,7 @@ import 'app/window.dart';
 import 'data/app_updater.dart';
 import 'data/demo_backend.dart';
 import 'data/importer.dart';
+import 'data/lan_sync_server.dart';
 import 'data/local_backend.dart';
 import 'data/lumina_bridge.dart';
 import 'data/mcp_server.dart';
@@ -39,12 +40,14 @@ Future<void> main(List<String> arguments) async {
       Platform.environment['PAPERBASE_HOME'];
   AppWindow? window;
   PaperMcpServer? mcpServer;
+  PaperLanSyncServer? lanServer;
   LocalBackend? activeBackend;
   AppLifecycleListener? lifecycle;
 
   Future<Widget> open({String? folder}) async {
     lifecycle?.dispose();
     await mcpServer?.stop();
+    await lanServer?.stop();
     await activeBackend?.stopWatchingIndex();
     await LuminaBridge.disposeWatchers();
     await pdfrxFlutterInitialize();
@@ -219,6 +222,69 @@ Future<void> main(List<String> arguments) async {
         },
         fireImmediately: true,
       );
+
+      final hostServer = lanServer = PaperLanSyncServer(
+        store: store,
+        readSettings: () => container.read(settingsProvider),
+        readLibrary: () => container.read(libraryProvider),
+        readQaRecords: () => container.read(qaRecordsProvider),
+        readHistory: () => container.read(paperHistoryProvider),
+        readNotebook: () => container.read(notebookProvider),
+        readBackend: () => backend,
+        applyLibraryUpdate: (transform) {
+          final next = transform(container.read(libraryProvider));
+          container.read(libraryProvider.notifier).replaceAll(next);
+        },
+        applyQaUpsertsAndDeletes: (upserts, deletedIds) => container
+            .read(qaRecordsProvider.notifier)
+            .mergeRemote(upserts, deletedIds),
+        recordHistoryEntry: (entry) => container
+            .read(paperHistoryProvider.notifier)
+            .mergeRemote([entry]),
+        applyNotebookPeerEntry: (id, rev, incoming) => container
+            .read(notebookProvider.notifier)
+            .applyLanPeerEntry(id, rev, incoming),
+        onStatus: (status) =>
+            container.read(lanHostProvider.notifier).update(status),
+      );
+      container.listen(
+        settingsProvider.select(
+          (s) => (s.lanHostEnabled, s.lanHostPort, s.lanHostToken),
+        ),
+        (_, next) {
+          final (enabled, port, token) = next;
+          if (enabled && token.trim().isEmpty) {
+            container.read(settingsProvider.notifier).change(
+              (s) => s.copyWith(lanHostToken: generateLanHostToken()),
+            );
+            return;
+          }
+          unawaited(
+            hostServer.sync(enabled: enabled, port: port, token: token),
+          );
+        },
+        fireImmediately: true,
+      );
+      container.listen(libraryProvider, (prev, next) {
+        if (hostServer.isRunning) {
+          hostServer.notifyLocalLibraryDiff(prev, next);
+        }
+      });
+      container.listen(qaRecordsProvider, (prev, next) {
+        if (hostServer.isRunning) {
+          hostServer.notifyLocalQaDiff(prev, next);
+        }
+      });
+      container.listen(notebookProvider, (prev, next) {
+        if (hostServer.isRunning) {
+          hostServer.notifyLocalNotebookDiff(prev, next);
+        }
+      });
+      container.listen(knowledgeRevisionProvider, (_, _) {
+        if (hostServer.isRunning) {
+          hostServer.notifyLocalKnowledgeChanged();
+        }
+      });
     }
 
     if (settings.autoIndex) {
@@ -229,6 +295,7 @@ Future<void> main(List<String> arguments) async {
       onResume: () {
         unawaited(backend.reloadExternalChanges());
         unawaited(LuminaBridge.checkPendingSyncs());
+        unawaited(lanServer?.refreshLanAddresses());
         if (container.read(settingsProvider).nasEnabled) {
           unawaited(container.read(nasSyncProvider.notifier).syncNow());
         }

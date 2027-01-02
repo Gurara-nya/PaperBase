@@ -410,6 +410,22 @@ class PaperBaseCodexWorker:
         self._state_lock = threading.Lock()
         self._current_job_id = ""
         self._status = "idle"
+        self._sse_connected = False
+
+    def refresh_codex_exe(self) -> str:
+        """Re-discovers the newest Codex CLI binary if a Windows Store / MSIX or
+        macOS app update replaced the old version directory while the daemon ran."""
+        cur = self.codex_exe.strip()
+        if cur and (pathlib.Path(cur).is_file() or shutil.which(cur)):
+            return cur
+        found = find_codex_exe()
+        if found and found != cur:
+            old = cur or "<empty>"
+            self.codex_exe = found
+            self.codex_version = probe_codex_version(found)
+            _log(f"检测到 Codex CLI 路径已更新: {old} -> {found} ({self.codex_version})")
+            return found
+        return cur
 
     def _set_state(self, status: str, job_id: str = "") -> None:
         with self._state_lock:
@@ -454,7 +470,8 @@ class PaperBaseCodexWorker:
             if refresh_models and not first:
                 status, _ = self._get_state()
                 if status == "idle":
-                    self.models = probe_live_codex_models(self.codex_exe)
+                    exe = self.refresh_codex_exe()
+                    self.models = probe_live_codex_models(exe)
                     self._last_model_refresh = now
                 else:
                     refresh_models = False
@@ -467,6 +484,7 @@ class PaperBaseCodexWorker:
             resp = None
             try:
                 resp = self.client.open_sse()
+                self._sse_connected = True
                 event_name = ""
                 for raw_bytes in resp:
                     if self.stop_event.is_set():
@@ -490,8 +508,10 @@ class PaperBaseCodexWorker:
                             if cur_id and data.get("job_id") == cur_id:
                                 self.cancel_event.set()
             except Exception:
+                self._sse_connected = False
                 self.client.invalidate()
             finally:
+                self._sse_connected = False
                 if resp is not None:
                     try:
                         resp.close()
@@ -508,10 +528,11 @@ class PaperBaseCodexWorker:
 
         self.cancel_event.clear()
         self._set_state("busy", job_id)
+        active_exe = self.refresh_codex_exe()
         _log(f"开始执行任务 {job_id} | papers={papers} | model={model} | effort={effort}")
 
         cmd = [
-            self.codex_exe,
+            active_exe,
             "exec",
             "--json",
             "--model",
@@ -571,11 +592,14 @@ class PaperBaseCodexWorker:
         child_env = os.environ.copy()
         child_env["PYTHONUTF8"] = "1"
         if self.client.lan_url:
-            child_env.setdefault("PAPERBASE_NAS_LAN_URL", self.client.lan_url)
+            child_env["PAPERBASE_LAN_URL"] = self.client.lan_url
+            child_env["PAPERBASE_NAS_LAN_URL"] = self.client.lan_url
         if self.client.pub_url:
-            child_env.setdefault("PAPERBASE_NAS_PUBLIC_URL", self.client.pub_url)
+            child_env["PAPERBASE_PUBLIC_URL"] = self.client.pub_url
+            child_env["PAPERBASE_NAS_PUBLIC_URL"] = self.client.pub_url
         if self.client.token:
-            child_env.setdefault("PAPERBASE_NAS_TOKEN", self.client.token)
+            child_env["PAPERBASE_TOKEN"] = self.client.token
+            child_env["PAPERBASE_NAS_TOKEN"] = self.client.token
 
         creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if platform.system() == "Windows" else 0
         try:
@@ -872,7 +896,12 @@ class PaperBaseCodexWorker:
                 if once:
                     _log("当前无排队任务 (--once 退出)")
                     return 0
-                self.wake_event.wait(timeout=self.poll_interval)
+                wait_sec = (
+                    max(self.poll_interval, 25.0)
+                    if self._sse_connected and self.poll_interval >= 5.0
+                    else self.poll_interval
+                )
+                self.wake_event.wait(timeout=wait_sec)
         finally:
             self.stop_event.set()
             self._set_state("offline", "")

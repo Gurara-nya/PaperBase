@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import html
+import http.cookies
 import json
 import os
 import pathlib
@@ -22,6 +24,7 @@ import queue
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 import urllib.parse
@@ -115,6 +118,15 @@ class PaperBaseHTTPServer(ThreadingHTTPServer):
             super().process_request_thread(request, client_address)
         finally:
             self.db.close_thread_conn()
+
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        exc = sys.exc_info()[1]
+        if isinstance(
+            exc,
+            (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, TimeoutError),
+        ):
+            return
+        super().handle_error(request, client_address)
 
     def server_close(self) -> None:
         self.shutting_down.set()
@@ -346,6 +358,10 @@ class PaperBaseRequestHandler(BaseHTTPRequestHandler):
             self.end_headers()
             return
 
+        if path in ("/", "/login") or path.startswith("/download/"):
+            self._handle_browser_portal_get(path, qs)
+            return
+
         if not self._check_auth():
             return
 
@@ -496,10 +512,13 @@ class PaperBaseRequestHandler(BaseHTTPRequestHandler):
         self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": f"未知接口: {path}"})
 
     def do_POST(self) -> None:
-        if not self._check_auth():
-            return
         parsed = urllib.parse.urlsplit(self.path)
         path = parsed.path.rstrip("/") or "/"
+        if path == "/login":
+            self._handle_browser_portal_login()
+            return
+        if not self._check_auth():
+            return
         db = self.app_server.db
 
         if path in ("/mcp", "/api/v1/mcp"):
@@ -798,7 +817,7 @@ class PaperBaseRequestHandler(BaseHTTPRequestHandler):
             db.remove_change_listener(listener)
             db.remove_agent_listener(agent_listener)
 
-    def _handle_stream_pdf(self, paper_id: str, *, force: bool) -> None:
+    def _handle_stream_pdf(self, paper_id: str, *, force: bool, disposition: str | None = None) -> None:
         """Streams PDF bytes on demand with RFC 9110 `Range: bytes=start-end`
         (`206 Partial Content`) and `ETag` (`304 Not Modified`)."""
         db = self.app_server.db
@@ -904,6 +923,15 @@ class PaperBaseRequestHandler(BaseHTTPRequestHandler):
         self.send_header("X-PaperBase-Sha256", sha256_hex)
         self.send_header("Cache-Control", "private, max-age=0, must-revalidate")
         self.send_header("X-Accel-Buffering", "no")
+        if disposition:
+            raw_title = str(row["title"] or paper_id).strip()
+            year_s = f" ({row['year']})" if row["year"] else ""
+            safe_stem = re.sub(r'[\\/:*?"<>|\r\n]+', " ", f"{raw_title}{year_s}").strip()[:96] or paper_id
+            utf8_name = urllib.parse.quote(f"{safe_stem}.pdf")
+            self.send_header(
+                "Content-Disposition",
+                f"{disposition}; filename=\"{paper_id}.pdf\"; filename*=UTF-8''{utf8_name}",
+            )
         if status == HTTPStatus.PARTIAL_CONTENT:
             self.send_header("Content-Range", f"bytes {start}-{end}/{total_size}")
         self.send_header("Content-Length", str(content_len))
@@ -1009,6 +1037,194 @@ class PaperBaseRequestHandler(BaseHTTPRequestHandler):
         except Exception as exc:
             tmp_path.unlink(missing_ok=True)
             self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": f"上传失败: {exc}"})
+
+    # ------------------------------------------------------------------ mobile browser LAN download portal
+
+    def _send_html(self, status: int, doc: str, extra_headers: dict[str, str] | None = None) -> None:
+        body = doc.encode("utf-8")
+        self.send_response(status)
+        self._add_common_headers()
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        if extra_headers:
+            for k, v in extra_headers.items():
+                self.send_header(k, v)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def _has_portal_auth(self) -> bool:
+        ip = self.client_ip()
+        if self.app_server.limiter.is_blocked(ip):
+            return False
+        expected = self.app_server.auth_token.encode("utf-8")
+        auth = self.headers.get("Authorization", "")
+        if auth.lower().startswith("bearer "):
+            tok = auth[7:].strip().encode("utf-8")
+            if tok and hmac.compare_digest(tok, expected):
+                self.app_server.limiter.clear(ip)
+                return True
+        raw_cookie = self.headers.get("Cookie", "")
+        if raw_cookie:
+            jar = http.cookies.SimpleCookie()
+            try:
+                jar.load(raw_cookie)
+                morsel = jar.get("pb_lan_token")
+                if morsel and hmac.compare_digest(morsel.value.strip().encode("utf-8"), expected):
+                    self.app_server.limiter.clear(ip)
+                    return True
+            except Exception:
+                pass
+        return False
+
+    def _handle_browser_portal_login(self) -> None:
+        ip = self.client_ip()
+        limiter = self.app_server.limiter
+        if limiter.is_blocked(ip):
+            self._send_html(HTTPStatus.TOO_MANY_REQUESTS, self._portal_login_html("鉴权尝试过多，请 5 分钟后再试"))
+            return
+        raw = self._read_body_bytes(max_bytes=16 * 1024)
+        if raw is None:
+            return
+        form = urllib.parse.parse_qs(raw.decode("utf-8", errors="replace"))
+        submitted = form.get("token", [""])[0].strip()
+        expected = self.app_server.auth_token
+        if submitted and hmac.compare_digest(submitted.encode("utf-8"), expected.encode("utf-8")):
+            limiter.clear(ip)
+            self.send_response(HTTPStatus.FOUND)
+            self._add_common_headers()
+            self.send_header("Set-Cookie", f"pb_lan_token={expected}; HttpOnly; SameSite=Lax; Path=/")
+            self.send_header("Location", "/")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+        else:
+            limiter.record_failure(ip)
+            self._send_html(HTTPStatus.UNAUTHORIZED, self._portal_login_html("访问令牌不正确"))
+
+    def _handle_browser_portal_get(self, path: str, qs: dict[str, list[str]]) -> None:
+        ip = self.client_ip()
+        limiter = self.app_server.limiter
+        if limiter.is_blocked(ip):
+            self._send_html(HTTPStatus.TOO_MANY_REQUESTS, self._portal_login_html("鉴权尝试过多，请 5 分钟后再试"))
+            return
+
+        query_tok = qs.get("token", [""])[0].strip()
+        expected = self.app_server.auth_token
+        if query_tok:
+            if hmac.compare_digest(query_tok.encode("utf-8"), expected.encode("utf-8")):
+                limiter.clear(ip)
+                clean_qs = {k: v for k, v in qs.items() if k != "token"}
+                loc = path + (("?" + urllib.parse.urlencode(clean_qs, doseq=True)) if clean_qs else "")
+                self.send_response(HTTPStatus.FOUND)
+                self._add_common_headers()
+                self.send_header("Set-Cookie", f"pb_lan_token={expected}; HttpOnly; SameSite=Lax; Path=/")
+                self.send_header("Location", loc or "/")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            limiter.record_failure(ip)
+            self._send_html(HTTPStatus.UNAUTHORIZED, self._portal_login_html("链接中的访问令牌无效"))
+            return
+
+        if not self._has_portal_auth():
+            if path == "/":
+                self._send_html(HTTPStatus.UNAUTHORIZED, self._portal_login_html())
+            else:
+                self._send_json(HTTPStatus.UNAUTHORIZED, {"ok": False, "error": "需要先通过访问令牌验证"})
+            return
+
+        if path == "/":
+            self._send_html(HTTPStatus.OK, self._portal_index_html())
+            return
+
+        m = re.match(r"^/download/pdf/([^/]+?)(?:\.pdf)?$", path)
+        if m:
+            paper_id = urllib.parse.unquote(m.group(1))
+            if not _SAFE_ID_RE.match(paper_id):
+                self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "无效的文献 ID"})
+                return
+            inline = qs.get("inline", ["0"])[0] == "1"
+            self._handle_stream_pdf(
+                paper_id,
+                force=False,
+                disposition="inline" if inline else "attachment",
+            )
+            return
+
+        self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": f"未知路径: {path}"})
+
+    @staticmethod
+    def _portal_login_html(error: str = "") -> str:
+        err_block = f'<div class="err">{html.escape(error)}</div>' if error else ""
+        return f"""<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>PaperBase 局域网访问验证</title>
+<style>:root{{color-scheme:light dark;--bg:#f5f6f8;--card:#fff;--fg:#14161a;--sub:#616874;--pri:#007aff;--bd:rgba(0,0,0,.1)}}
+@media(prefers-color-scheme:dark){{:root{{--bg:#0f1115;--card:#1a1d24;--fg:#f2f4f8;--sub:#9aa2b1;--pri:#4da3ff;--bd:rgba(255,255,255,.12)}}}}
+body{{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;font-family:system-ui,sans-serif;background:var(--bg);color:var(--fg)}}
+.card{{width:100%;max-width:400px;background:var(--card);border:1px solid var(--bd);border-radius:20px;padding:24px}}
+h1{{margin:0 0 8px;font-size:20px}}p{{margin:0 0 16px;font-size:14px;color:var(--sub);line-height:1.5}}
+.err{{margin-bottom:12px;padding:10px;border-radius:10px;background:rgba(217,48,37,.14);color:#ff5a52;font-size:13px}}
+input{{width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:1px solid var(--bd);background:transparent;color:var(--fg);margin-bottom:12px}}
+button{{width:100%;padding:12px;border:0;border-radius:12px;background:var(--pri);color:#fff;font-size:15px;font-weight:600}}</style></head>
+<body><form class="card" method="POST" action="/login"><h1>PaperBase 局域网文献库</h1>
+<p>请输入同步令牌 (pbs_...) 或使用电脑端复制的带令牌局域网链接访问。</p>{err_block}
+<input type="password" name="token" placeholder="pbs_..." required autofocus>
+<button type="submit">进入文献库</button></form></body></html>"""
+
+    def _portal_index_html(self) -> str:
+        conn = self.app_server.db._conn()
+        rows = conn.execute("SELECT * FROM papers WHERE deleted=0 ORDER BY added_at DESC").fetchall()
+        cards: list[str] = []
+        pdf_cnt = 0
+        for r in rows:
+            pid = str(r["id"])
+            title = str(r["title"] or pid)
+            authors = ", ".join(json.loads(r["authors_json"] or "[]")[:4])
+            year = str(r["year"] or "")
+            venue = str(r["venue"] or "")
+            summary = str(r["summary"] or r["abstract"] or "").strip()[:180]
+            pdf_p = self.app_server.db.pdf_path_for(str(r["file_rel"] or ""))
+            has_pdf = bool(pdf_p and pdf_p.is_file())
+            if has_pdf:
+                pdf_cnt += 1
+            size_mb = f"{(int(r['bytes'] or 0) / (1024 * 1024)):.1f} MB" if int(r["bytes"] or 0) > 0 else ""
+            meta = " · ".join([x for x in (authors, year, venue, size_mb) if x])
+            q_blob = html.escape(f"{pid} {title} {authors} {year} {venue} {summary}".lower())
+            enc_id = urllib.parse.quote(pid)
+            btns = (
+                f'<a class="btn pri" href="/download/pdf/{enc_id}.pdf">下载 PDF</a>'
+                f'<a class="btn" href="/download/pdf/{enc_id}.pdf?inline=1" target="_blank">在线阅读</a>'
+                if has_pdf
+                else '<span class="sub">暂无 PDF 文件</span>'
+            )
+            cards.append(
+                f'<article class="item" data-q="{q_blob}"><div class="pid">{html.escape(pid)}</div>'
+                f'<h2>{html.escape(title)}</h2>'
+                + (f'<div class="meta">{html.escape(meta)}</div>' if meta else "")
+                + (f'<p class="sum">{html.escape(summary)}</p>' if summary else "")
+                + f'<div class="acts">{btns}</div></article>'
+            )
+        body_list = "\n".join(cards) if cards else '<div class="sub">文库暂无文献</div>'
+        return f"""<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>PaperBase 局域网文献下载</title>
+<style>:root{{color-scheme:light dark;--bg:#f4f6f9;--card:#fff;--fg:#13161b;--sub:#5e6673;--pri:#007aff;--chip:#e9eef6;--bd:rgba(0,0,0,.08)}}
+@media(prefers-color-scheme:dark){{:root{{--bg:#0d1015;--card:#171b22;--fg:#f1f4f9;--sub:#98a1b0;--pri:#4da3ff;--chip:#232936;--bd:rgba(255,255,255,.1)}}}}
+*{{box-sizing:border-box}}body{{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--fg)}}
+header{{position:sticky;top:0;padding:16px;background:var(--bg);border-bottom:1px solid var(--bd)}}
+.wrap{{max-width:860px;margin:0 auto}}h1{{margin:0 0 4px;font-size:19px}}.sub,.meta{{font-size:13px;color:var(--sub)}}
+.search{{width:100%;margin-top:10px;padding:11px 14px;border-radius:12px;border:1px solid var(--bd);background:var(--card);color:var(--fg);font-size:15px}}
+main{{padding:16px}}.list{{display:grid;gap:12px}}.item{{background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:16px}}
+.pid{{display:inline-block;font-size:12px;font-weight:600;color:var(--pri);margin-bottom:4px}}h2{{margin:0 0 6px;font-size:16px}}
+.sum{{margin:8px 0 12px;font-size:13.5px;line-height:1.5}}.acts{{display:flex;gap:8px;margin-top:10px}}
+.btn{{text-decoration:none;font-size:13.5px;font-weight:600;padding:8px 14px;border-radius:10px;border:1px solid var(--bd);color:var(--fg);background:var(--chip)}}
+.btn.pri{{background:var(--pri);color:#fff;border-color:var(--pri)}}</style></head>
+<body><header><div class="wrap"><h1>PaperBase 局域网文献库</h1>
+<div class="sub">共 {len(rows)} 篇文献 · {pdf_cnt} 份可下载 PDF</div>
+<input id="q" class="search" type="search" placeholder="搜索标题、作者、年份、期刊或摘要…" oninput="f()"></div></header>
+<main><div class="wrap"><div class="list">{body_list}</div></div></main>
+<script>function f(){{const ts=(document.getElementById('q').value||'').trim().toLowerCase().split(/\\s+/).filter(Boolean);
+document.querySelectorAll('.item').forEach(e=>{{const q=e.getAttribute('data-q')||'';e.style.display=ts.every(t=>q.includes(t))?'':'none';}});}}</script></body></html>"""
 
 
 def _try_extract_pages_with_pdftotext(pdf_path: pathlib.Path) -> list[tuple[int, str]] | None:

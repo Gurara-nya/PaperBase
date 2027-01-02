@@ -271,6 +271,47 @@ print(json.dumps({{'type': 'turn.completed', 'usage': {{'input_tokens': 1200, 'o
         self.assertEqual(finished["status"], "failed")
         self.assertIn("save_paper_knowledge", finished["error"])
 
+    def test_worker_refreshes_stale_codex_exe_and_mcp_env_discovery(self) -> None:
+        import os
+        from unittest import mock
+        import paperbase_mcp_stdio as mcp_stdio
+
+        client = worker_mod.NasWorkerClient(
+            lan_url=f"http://127.0.0.1:{self.port}",
+            pub_url="",
+            token=self.token,
+            worker_name="Test-PC",
+        )
+        stale_path = str(self.lib_root / "WindowsApps" / "OpenAI.Codex_old" / "codex.exe")
+        with mock.patch.object(worker_mod, "find_codex_exe", return_value=str(self.mock_exe)):
+            worker = worker_mod.PaperBaseCodexWorker(
+                client=client,
+                codex_exe=stale_path,
+                workdir=self.lib_root,
+                worker_id="test-pc-refresh",
+                worker_name="Test-PC · Codex",
+            )
+            resolved = worker.refresh_codex_exe()
+            self.assertEqual(resolved, str(self.mock_exe))
+            self.assertEqual(worker.codex_exe, str(self.mock_exe))
+
+        with mock.patch.dict(
+            os.environ,
+            {
+                "PAPERBASE_LAN_URL": "",
+                "PAPERBASE_PUBLIC_URL": "",
+                "PAPERBASE_TOKEN": "",
+                "PAPERBASE_NAS_LAN_URL": "http://192.168.1.88:7424",
+                "PAPERBASE_NAS_PUBLIC_URL": "https://relay.example.com:7424",
+                "PAPERBASE_NAS_TOKEN": "pbs_legacy_env_tok",
+            },
+            clear=False,
+        ):
+            lan, pub, tok = mcp_stdio._discover_config()
+            self.assertEqual(lan, "http://192.168.1.88:7424")
+            self.assertEqual(pub, "https://relay.example.com:7424")
+            self.assertEqual(tok, "pbs_legacy_env_tok")
+
 
 if __name__ == "__main__":
     unittest.main()

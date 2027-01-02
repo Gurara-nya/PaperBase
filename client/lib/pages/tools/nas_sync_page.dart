@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../app/messages.dart';
+import '../../data/importer.dart' show readsFolders;
 import '../../data/nas_http.dart';
 import '../../data/pdf_cache_manager.dart';
 import '../../state/state.dart';
@@ -53,7 +55,7 @@ class NasSyncPage extends ConsumerWidget {
         ),
       );
       ref.read(nasSyncProvider.notifier).onSettingsUpdated();
-      showMessage('已从剪贴板导入 NAS 连接配置并开始同步', level: BannerLevel.success);
+      showMessage('已从剪贴板导入跨设备连接配置并开始同步', level: BannerLevel.success);
       return;
     }
 
@@ -65,7 +67,7 @@ class NasSyncPage extends ConsumerWidget {
       title: '粘贴跨设备连接码',
       label: '连接配置 JSON',
       validator: (v) =>
-          v == null || decodeNasConnectionCode(v) == null ? '不是有效的 NAS 连接码' : null,
+          v == null || decodeNasConnectionCode(v) == null ? '不是有效的同步连接码' : null,
     );
     if (raw == null) {
       return;
@@ -80,7 +82,7 @@ class NasSyncPage extends ConsumerWidget {
       ),
     );
     ref.read(nasSyncProvider.notifier).onSettingsUpdated();
-    showMessage('已导入 NAS 连接配置并启动同步', level: BannerLevel.success);
+    showMessage('已导入同步连接配置并启动同步', level: BannerLevel.success);
   }
 
   Future<void> _editField(
@@ -107,6 +109,47 @@ class NasSyncPage extends ConsumerWidget {
     }
   }
 
+  Future<void> _editLanPort(
+    BuildContext context,
+    WidgetRef ref,
+    int currentPort,
+  ) async {
+    final res = await askText(
+      context,
+      title: '本机局域网共享端口',
+      label: 'TCP 端口（1024 - 65535，默认 7424）',
+      value: '$currentPort',
+      validator: (v) {
+        final port = int.tryParse((v ?? '').trim());
+        if (port == null || port < 1024 || port > 65535) {
+          return '请输入 1024 到 65535 之间的整数端口';
+        }
+        return null;
+      },
+    );
+    if (res != null) {
+      final port = int.parse(res.trim());
+      ref
+          .read(settingsProvider.notifier)
+          .change((s) => s.copyWith(lanHostPort: port));
+    }
+  }
+
+  Future<void> _resetLanToken(BuildContext context, WidgetRef ref) async {
+    final agreed = await confirm(
+      context,
+      title: '重置本机局域网访问令牌',
+      message: '重置后，此前已配对连接本机的手机或网页下载链接需要重新粘贴新连接码。',
+      action: '重置令牌',
+      destructive: true,
+    );
+    if (!agreed) return;
+    ref
+        .read(settingsProvider.notifier)
+        .change((s) => s.copyWith(lanHostToken: generateLanHostToken()));
+    showMessage('已生成新的局域网访问令牌', level: BannerLevel.success);
+  }
+
   Future<void> _clearCache(
     BuildContext context,
     WidgetRef ref,
@@ -117,7 +160,7 @@ class NasSyncPage extends ConsumerWidget {
       context,
       title: '清空本机 PDF 缓存副本',
       message:
-          '将释放本机已缓存的 $cachedCount 篇 PDF（共 ${fileSize(cachedBytes)}）。2TB NAS 上的原文、题录、知识点、批注和问答记录均完好保留，后续阅读时仍可按需流式加载。',
+          '将释放本机已缓存的 $cachedCount 篇 PDF（共 ${fileSize(cachedBytes)}）。同步主机或 NAS 上的原文、题录、知识点、批注和问答记录均完好保留，后续阅读时仍可按需流式加载。',
       action: '清空本机缓存',
       destructive: true,
     );
@@ -138,6 +181,7 @@ class NasSyncPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(settingsProvider);
     final sync = ref.watch(nasSyncProvider);
+    final lanHost = ref.watch(lanHostProvider);
     final library = ref.watch(libraryProvider);
     ref.watch(pdfCacheRevisionProvider);
     final cacheStats = ref
@@ -150,15 +194,26 @@ class NasSyncPage extends ConsumerWidget {
         cacheStats.cachedCount >= cacheStats.totalWithFile &&
         cacheStats.textIndexedCount >= cacheStats.totalWithFile;
 
-    final statusLabel = !settings.nasEnabled
-        ? '仅本地模式'
-        : sync.offlinePulling
-        ? '全量离线拉取中…'
-        : sync.syncing
-        ? (sync.bootstrapping ? '流式引导中…' : '正在同步…')
-        : sync.lastError.isNotEmpty
-        ? '连接异常'
-        : sync.route.label;
+    final remoteKnowCount = sync.remoteStats['knowledge_items'] ?? 0;
+    final knowPhrase = remoteKnowCount > 0
+        ? '$remoteKnowCount 条知识点'
+        : '全部知识点';
+
+    final statusLabel = settings.nasEnabled
+        ? (sync.offlinePulling
+              ? '全量离线拉取中…'
+              : sync.syncing
+              ? (sync.bootstrapping ? '流式引导中…' : '正在同步…')
+              : sync.lastError.isNotEmpty
+              ? '连接异常'
+              : sync.route.label)
+        : (readsFolders && settings.lanHostEnabled
+              ? (lanHost.running
+                    ? '本机局域网主机运行中'
+                    : lanHost.error.isNotEmpty
+                    ? '局域网主机端口冲突'
+                    : '正在启动局域网主机…')
+              : '仅本地模式');
 
     return Scaffold(
       title: title,
@@ -256,7 +311,7 @@ class NasSyncPage extends ConsumerWidget {
                                   .then((ok) {
                                     if (ok) {
                                       showMessage(
-                                        '已从 NAS 重新流式拉取全部题录、知识点与问答记录',
+                                        '已重新流式拉取全部题录、知识点与问答记录',
                                         level: BannerLevel.success,
                                       );
                                     }
@@ -323,7 +378,7 @@ class NasSyncPage extends ConsumerWidget {
                             Text(
                               isFullyOfflineReady
                                   ? '✓ 已具备 100% 断网可用能力：全部 ${cacheStats.totalWithFile} 篇 PDF 原文、全文文本索引与知识图谱均已落地本机'
-                                  : '不借助旧缓存，直接把 NAS 上最新题录、深度笔记、2,993 条知识点、全部 PDF 原文与全文检索索引完整拉取到本地磁盘',
+                                  : '不借助旧缓存，直接把 NAS 或局域网电脑主机上的最新题录、深度笔记、$knowPhrase、全部 PDF 原文与全文检索索引完整拉取到本设备',
                               style: AppTextStyle.caption1.of(context).copyWith(
                                 color: isFullyOfflineReady
                                     ? colorScheme.primary
@@ -414,7 +469,7 @@ class NasSyncPage extends ConsumerWidget {
                                       .then((ok) {
                                         if (ok) {
                                           showMessage(
-                                            '已将 NAS 最新全部文献原文、全文索引与知识库完整拉取到本地，断网亦可无损使用',
+                                            '已将最新全部文献原文、全文索引与知识库完整拉取到本地，断网亦可无损使用',
                                             level: BannerLevel.success,
                                           );
                                         }
@@ -456,14 +511,105 @@ class NasSyncPage extends ConsumerWidget {
               ),
             ),
           ),
+          if (readsFolders)
+            generateSection(
+              title: '本机局域网共享主机（无 NAS 直连手机 / 其他设备）',
+              footer:
+                  '没有独立 NAS 时，开启此开关即可将这台电脑作为局域网同步与下载主机：同一 Wi-Fi 下的手机或平板既可在 PaperBase App 内粘贴连接码双向同步与一键离线拉取，也可直接用浏览器打开网页下载 PDF。',
+              items: [
+                ListItem.toggle(
+                  leading: const GlyphIcon(AppGlyphs.dataUsage),
+                  title: const Text('开启本机局域网共享服务'),
+                  subtitle: Text(
+                    lanHost.error.isNotEmpty
+                        ? lanHost.error
+                        : lanHost.running
+                        ? '已监听 ${lanHost.allBaseUrls.join(' · ')}'
+                              '${lanHost.connectedClients > 0 ? '（${lanHost.connectedClients} 台设备在线）' : ''}'
+                        : '供同一局域网下的手机、平板或另一台电脑直连同步与下载',
+                  ),
+                  value: settings.lanHostEnabled,
+                  onChanged: (on) {
+                    ref.read(settingsProvider.notifier).change(
+                      (s) => s.copyWith(
+                        lanHostEnabled: on,
+                        lanHostToken: s.lanHostToken.trim().isEmpty
+                            ? generateLanHostToken()
+                            : s.lanHostToken,
+                      ),
+                    );
+                  },
+                ),
+                if (settings.lanHostEnabled &&
+                    lanHost.running &&
+                    settings.lanHostToken.trim().isNotEmpty) ...[
+                  ListItem(
+                    leading: const GlyphIcon(AppGlyphs.copy),
+                    title: const Text('复制手机 / 平板 App 连接码'),
+                    subtitle: Text(
+                      '在手机 PaperBase 点“一键粘贴跨设备连接码”即可局域网同步（${lanHost.primaryBaseUrl}）',
+                    ),
+                    onTap: () => unawaited(
+                      copyText(
+                        lanHost.connectionCodeFor(settings.lanHostToken),
+                        message:
+                            '已复制本机局域网连接码，在手机 PaperBase 粘贴即可同步或全量拉取',
+                      ),
+                    ),
+                  ),
+                  ListItem(
+                    leading: const GlyphIcon(AppGlyphs.link),
+                    title: const Text('复制局域网网页下载链接（免装 App）'),
+                    subtitle: const Text(
+                      '发给手机、iPad 或电纸书浏览器打开，直接搜索并下载 PDF 原文',
+                    ),
+                    trailing: IconButton(
+                      icon: const GlyphIcon(AppGlyphs.proxies, size: 18),
+                      tooltip: '在本机浏览器预览',
+                      onPressed: () => unawaited(
+                        launchUrl(
+                          Uri.parse(
+                            lanHost.portalUrlWithToken(settings.lanHostToken),
+                          ),
+                        ),
+                      ),
+                    ),
+                    onTap: () => unawaited(
+                      copyText(
+                        lanHost.portalUrlWithToken(settings.lanHostToken),
+                        message: '已复制带令牌的局域网网页下载链接',
+                      ),
+                    ),
+                  ),
+                ],
+                ListItem(
+                  leading: const GlyphIcon(AppGlyphs.proxies),
+                  title: const Text('局域网监听端口'),
+                  subtitle: Text('${settings.lanHostPort}'),
+                  trailing: const GlyphIcon(AppGlyphs.edit, size: 18),
+                  onTap: () => unawaited(
+                    _editLanPort(context, ref, settings.lanHostPort),
+                  ),
+                ),
+                if (settings.lanHostToken.trim().isNotEmpty)
+                  ListItem(
+                    leading: const GlyphIcon(AppGlyphs.logs),
+                    title: const Text('本机局域网访问令牌'),
+                    subtitle: Text(_maskToken(settings.lanHostToken)),
+                    trailing: const GlyphIcon(AppGlyphs.reset, size: 18),
+                    onTap: () => unawaited(_resetLanToken(context, ref)),
+                  ),
+              ],
+            ),
           generateSection(
-            title: 'NAS 与日本 VPS 转发连接',
-            footer: '同一局域网下自动优先走千兆内网直连；外出使用移动网络或异地 Wi-Fi 时自动无缝切换到日本 VPS 加密流式转发。',
+            title: '连接远程 NAS / 局域网主机',
+            footer:
+                '可连接 24 小时在线的独立 NAS（支持局域网千兆直连与公网 VPS 加密转发自动切换），也可粘贴另一台电脑开启的“本机局域网共享主机”连接码。',
             items: [
               ListItem.toggle(
                 leading: const GlyphIcon(AppGlyphs.proxies),
-                title: const Text('启用 NAS 云端同步'),
-                subtitle: const Text('多设备实时同步题录、知识点、笔记、批注、问答与历史'),
+                title: const Text('启用跨设备同步客户端'),
+                subtitle: const Text('实时同步题录、知识点、笔记、批注、问答与历史'),
                 value: settings.nasEnabled,
                 onChanged: (on) {
                   ref
@@ -475,14 +621,14 @@ class NasSyncPage extends ConsumerWidget {
               ListItem(
                 leading: const GlyphIcon(AppGlyphs.link),
                 title: const Text('一键粘贴跨设备连接码'),
-                subtitle: const Text('自动填入公网转发地址、内网地址与同步令牌'),
+                subtitle: const Text('自动填入 NAS 或另一台局域网电脑的地址与同步令牌'),
                 onTap: () => unawaited(_pasteConnectionCode(context, ref)),
               ),
               if (settings.hasNasEndpoint)
                 ListItem(
                   leading: const GlyphIcon(AppGlyphs.copy),
-                  title: const Text('复制跨设备连接码'),
-                  subtitle: const Text('供手机或另一台电脑一键粘贴接入'),
+                  title: const Text('复制当前连接的跨设备连接码'),
+                  subtitle: const Text('供手机或另一台设备一键粘贴接入同一台服务器'),
                   onTap: () => unawaited(
                     copyText(
                       encodeNasConnectionCode(settings),
@@ -492,10 +638,10 @@ class NasSyncPage extends ConsumerWidget {
                 ),
               ListItem(
                 leading: const GlyphIcon(AppGlyphs.proxies),
-                title: const Text('公网转发地址（日本 VPS）'),
+                title: const Text('公网转发地址（可选，如 VPS HTTPS）'),
                 subtitle: Text(
                   settings.nasPublicUrl.isEmpty
-                      ? '例如 https://64.83.35.203:7424'
+                      ? '例如 https://nas.example.com:7424（仅局域网同步可留空）'
                       : settings.nasPublicUrl,
                 ),
                 trailing: const GlyphIcon(AppGlyphs.edit, size: 18),
@@ -504,7 +650,7 @@ class NasSyncPage extends ConsumerWidget {
                     context,
                     ref,
                     title: '公网转发地址',
-                    label: 'HTTPS 地址',
+                    label: 'HTTPS 地址（仅局域网直连可留空）',
                     current: settings.nasPublicUrl,
                     apply: (val) => ref
                         .read(settingsProvider.notifier)
@@ -514,7 +660,7 @@ class NasSyncPage extends ConsumerWidget {
               ),
               ListItem(
                 leading: const GlyphIcon(AppGlyphs.dataUsage),
-                title: const Text('局域网直连地址（可选）'),
+                title: const Text('局域网直连地址（NAS 或本机主机 IP）'),
                 subtitle: Text(
                   settings.nasLanUrl.isEmpty
                       ? '例如 http://192.168.31.31:7424'
@@ -526,7 +672,7 @@ class NasSyncPage extends ConsumerWidget {
                     context,
                     ref,
                     title: '局域网直连地址',
-                    label: 'LAN 地址（留空则始终走公网转发）',
+                    label: 'LAN 地址（例如 http://192.168.x.x:7424）',
                     current: settings.nasLanUrl,
                     apply: (val) => ref
                         .read(settingsProvider.notifier)
@@ -543,7 +689,7 @@ class NasSyncPage extends ConsumerWidget {
                   _editField(
                     context,
                     ref,
-                    title: 'NAS 同步令牌',
+                    title: '同步令牌',
                     label: 'Bearer Token (pbs_...)',
                     current: settings.nasToken,
                     apply: (val) => ref
@@ -575,7 +721,7 @@ class NasSyncPage extends ConsumerWidget {
           generateSection(
             title: '本地按需缓存',
             footer:
-                '阅读文献时采用 256 KB 分片流式按需加载，不卡顿、不一次性全量阻塞；加载完成后自动持久缓存在本地。默认“无上限”一直保留，仅当 NAS 上的文件发生修改或你在文献菜单里点“强制从 NAS 重新拉取原文”时才更新。',
+                '阅读文献时采用 256 KB 分片流式按需加载，不卡顿、不一次性全量阻塞；加载完成后自动持久缓存在本地。默认“无上限”一直保留，仅当远端文件发生修改或你在文献菜单里点“强制从 NAS 重新拉取原文”时才更新。',
             items: [
               Choices(
                 child: SegmentedControl<int>(
@@ -606,7 +752,7 @@ class NasSyncPage extends ConsumerWidget {
                   leading: const GlyphIcon(AppGlyphs.broom),
                   title: const Text('清空本机 PDF 缓存副本'),
                   subtitle: Text(
-                    '释放 ${cacheStats.cachedCount} 篇本地缓存（${fileSize(cacheStats.cachedBytes)}），保留 NAS 云端数据',
+                    '释放 ${cacheStats.cachedCount} 篇本地缓存（${fileSize(cacheStats.cachedBytes)}），保留服务端数据',
                   ),
                   onTap: () => unawaited(
                     _clearCache(

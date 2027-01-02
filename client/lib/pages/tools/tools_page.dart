@@ -41,6 +41,7 @@ class ToolsPage extends ConsumerWidget {
     );
     final service = ref.watch(agentServiceProvider);
     final nasSync = ref.watch(nasSyncProvider);
+    final lanHost = ref.watch(lanHostProvider);
     final remoteAgent = ref.watch(remoteAgentProvider);
     final hasAiKey = ref.watch(
       aiApiKeyProvider.select((k) => k.trim().isNotEmpty),
@@ -86,13 +87,17 @@ class ToolsPage extends ConsumerWidget {
                 leading: const GlyphIcon(AppGlyphs.proxies),
                 title: const Text(NasSyncPage.title),
                 trailing: value(
-                  !settings.nasEnabled
-                      ? '未启用'
-                      : nasSync.syncing
-                      ? '同步中'
-                      : nasSync.lastError.isNotEmpty
-                      ? '连接异常'
-                      : nasSync.route.label,
+                  settings.nasEnabled
+                      ? (nasSync.syncing
+                            ? '同步中'
+                            : nasSync.lastError.isNotEmpty
+                            ? '连接异常'
+                            : nasSync.route.label)
+                      : (readsFolders && settings.lanHostEnabled
+                            ? (lanHost.error.isNotEmpty
+                                  ? '端口异常'
+                                  : '本机共享 :${lanHost.port}')
+                            : '未启用'),
                 ),
                 widget: const NasSyncPage(),
               ),

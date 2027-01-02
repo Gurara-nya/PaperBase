@@ -29,6 +29,8 @@ class PaperCover extends ConsumerStatefulWidget {
 class _PaperCoverState extends ConsumerState<PaperCover> {
   ui.Image? _image;
   bool _instant = false;
+  Paper? _inFlightPaper;
+  ThumbCache? _inFlightCache;
 
   @override
   void initState() {
@@ -40,9 +42,27 @@ class _PaperCoverState extends ConsumerState<PaperCover> {
   void didUpdateWidget(PaperCover oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.paper.id != widget.paper.id ||
-        oldWidget.paper.file != widget.paper.file) {
+        oldWidget.paper.file != widget.paper.file ||
+        oldWidget.paper.digest != widget.paper.digest) {
+      _releasePending();
       _image = null;
       _load();
+    }
+  }
+
+  @override
+  void dispose() {
+    _releasePending();
+    super.dispose();
+  }
+
+  void _releasePending() {
+    final pending = _inFlightPaper;
+    final cache = _inFlightCache;
+    _inFlightPaper = null;
+    _inFlightCache = null;
+    if (pending != null && cache != null) {
+      cache.release(pending);
     }
   }
 
@@ -59,9 +79,18 @@ class _PaperCoverState extends ConsumerState<PaperCover> {
       return;
     }
     _instant = false;
+    _inFlightPaper = paper;
+    _inFlightCache = cache;
     unawaited(
       cache.of(paper).then((image) {
-        if (mounted && image != null && widget.paper.id == paper.id) {
+        if (identical(_inFlightPaper, paper)) {
+          _inFlightPaper = null;
+          _inFlightCache = null;
+        }
+        if (mounted &&
+            image != null &&
+            widget.paper.id == paper.id &&
+            widget.paper.digest == paper.digest) {
           setState(() => _image = image);
         }
       }),
@@ -70,10 +99,34 @@ class _PaperCoverState extends ConsumerState<PaperCover> {
 
   @override
   Widget build(BuildContext context) {
+    if (_image == null && widget.paper.hasFile && _inFlightPaper == null) {
+      ref.listen<int>(pdfCacheRevisionProvider, (_, _) {
+        if (mounted && _image == null && _inFlightPaper == null) {
+          _load();
+        }
+      });
+    }
     final colorScheme = context.colorScheme;
     final light = colorScheme.brightness == Brightness.dark ? 0.8 : 1.0;
     final image = _image;
     final shape = AppShape.all(widget.radius);
+    final borderOverlay = DecoratedBox(
+      decoration: ShapeDecoration(
+        shape: shape.copyWith(
+          side: BorderSide(
+            color: colorScheme.outlineVariant.withValues(alpha: 0.7),
+            width: 0.8,
+          ),
+        ),
+      ),
+    );
+    Widget sketch() => CustomPaint(
+      painter: _SketchPainter(
+        seed: widget.paper.id.hashCode,
+        ink: colorScheme.onSurfaceVariant.withValues(alpha: 0.2),
+      ),
+    );
+
     return RepaintBoundary(
       child: DecoratedBox(
         decoration: ShapeDecoration(
@@ -82,49 +135,46 @@ class _PaperCoverState extends ConsumerState<PaperCover> {
         ),
         child: ClipRSuperellipse(
           borderRadius: BorderRadius.circular(widget.radius),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              CustomPaint(
-                painter: _SketchPainter(
-                  seed: widget.paper.id.hashCode,
-                  ink: colorScheme.onSurfaceVariant.withValues(alpha: 0.2),
-                ),
-              ),
-              if (image != null)
-                SpringBuilder(
+          child: image == null
+              ? Stack(
+                  fit: StackFit.expand,
+                  children: [sketch(), borderOverlay],
+                )
+              : SpringBuilder(
                   from: _instant ? null : 0,
                   value: 1,
                   spring: Springs.fade,
-                  builder: (context, value, _) => RawImage(
-                    image: image,
-                    fit: BoxFit.cover,
-                    alignment: Alignment.topCenter,
-                    filterQuality: FilterQuality.medium,
-                    // Its opacity would not have it painted anew. White pages
-                    // would glare out of a dark window.
-                    color: Color.from(
-                      alpha: value.clamp(0, 1),
-                      red: light,
-                      green: light,
-                      blue: light,
-                    ),
-                    colorBlendMode: BlendMode.modulate,
-                  ),
+                  builder: (context, value, _) {
+                    final alpha = value.clamp(0.0, 1.0);
+                    final settled = alpha >= 0.999;
+                    final directBlit = settled && light >= 0.999;
+                    return Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        // Skip ~35 sketch drawRRect calls once the cover has faded in!
+                        if (!settled) sketch(),
+                        RawImage(
+                          image: image,
+                          fit: BoxFit.cover,
+                          alignment: Alignment.topCenter,
+                          filterQuality: FilterQuality.medium,
+                          color: directBlit
+                              ? null
+                              : Color.from(
+                                  alpha: alpha,
+                                  red: light,
+                                  green: light,
+                                  blue: light,
+                                ),
+                          colorBlendMode: directBlit
+                              ? null
+                              : BlendMode.modulate,
+                        ),
+                        borderOverlay,
+                      ],
+                    );
+                  },
                 ),
-              // On a light card a white page would lose its edge.
-              DecoratedBox(
-                decoration: ShapeDecoration(
-                  shape: shape.copyWith(
-                    side: BorderSide(
-                      color: colorScheme.outlineVariant.withValues(alpha: 0.7),
-                      width: 0.8,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
         ),
       ),
     );

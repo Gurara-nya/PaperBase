@@ -423,6 +423,8 @@ class _LiquidGlassHostLayer extends ContainerLayer {
 
   final _atlases = <({ui.Image image, List<_Band> bands})>[];
   final _contrasts = <({ui.Image image, List<Object?> key})?>[];
+  ui.FragmentProgram? _contrastProgram;
+  ui.FragmentShader? _contrastShader;
 
   // A pane that leaves the tree but lives on, as under a route that covers it,
   // would hold the atlas it last drew from until it painted again.
@@ -459,6 +461,9 @@ class _LiquidGlassHostLayer extends ContainerLayer {
       contrast?.image.dispose();
     }
     _contrasts.clear();
+    _contrastShader?.dispose();
+    _contrastShader = null;
+    _contrastProgram = null;
     super.dispose();
   }
 
@@ -879,7 +884,13 @@ class _LiquidGlassHostLayer extends ContainerLayer {
       LiquidGlassDebug.contrastBakes++;
       return true;
     }());
-    final shader = targets.first.pane.program!.fragmentShader();
+    final prog = targets.first.pane.program!;
+    if (!identical(_contrastProgram, prog)) {
+      _contrastShader?.dispose();
+      _contrastProgram = prog;
+      _contrastShader = prog.fragmentShader();
+    }
+    final shader = _contrastShader!;
     shader
       ..setImageSampler(0, atlas, filterQuality: FilterQuality.low)
       ..setImageSampler(1, atlas, filterQuality: FilterQuality.none);
@@ -905,7 +916,6 @@ class _LiquidGlassHostLayer extends ContainerLayer {
       );
     }
     final picture = recorder.endRecording();
-    shader.dispose();
     final image = picture.toImageSync(targets.length, 1);
     picture.dispose();
     existing?.image.dispose();

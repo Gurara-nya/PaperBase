@@ -124,22 +124,18 @@ class _PaperTileState extends ConsumerState<PaperTile> {
       paper: paper,
       radius: ReadingLayout.cardRadius - _pad,
     );
-    final gridText = _GridText(paper: paper);
     final rowHeight = tileRowHeight(textScale);
     final gridCover = Size(
       frame.gridCell.width - _pad * 2,
       frame.gridCell.height - _pad - tileTextHeight(textScale),
     );
     final listCover = Size((rowHeight - _pad * 2) * 0.76, rowHeight - _pad * 2);
-    final listText = _ListText(
-      paper: paper,
-      room:
-          frame.listCell.width -
-          (_pad + listCover.width + ReadingLayout.gap) -
-          _pad -
-          _cornerWidth -
-          6,
-    );
+    final listTextRoom =
+        frame.listCell.width -
+        (_pad + listCover.width + ReadingLayout.gap) -
+        _pad -
+        _cornerWidth -
+        6;
     final active = _hovered || focused;
 
     Widget layout(double t, BoxConstraints box) {
@@ -176,7 +172,9 @@ class _PaperTileState extends ConsumerState<PaperTile> {
               top: _pad + coverSize.height + 9,
               width: math.max(0, gridWidth - 4),
               height: tileTextHeight(textScale) - 17,
-              child: Opacity(opacity: gridShare, child: gridText),
+              child: gridShare >= 0.999
+                  ? _GridText(paper: paper)
+                  : Opacity(opacity: gridShare, child: _GridText(paper: paper)),
             ),
           if (listShare > 0)
             Positioned(
@@ -191,7 +189,12 @@ class _PaperTileState extends ConsumerState<PaperTile> {
                     _cornerWidth -
                     6,
               ),
-              child: Opacity(opacity: listShare, child: listText),
+              child: listShare >= 0.999
+                  ? _ListText(paper: paper, room: listTextRoom)
+                  : Opacity(
+                      opacity: listShare,
+                      child: _ListText(paper: paper, room: listTextRoom),
+                    ),
             ),
           Positioned(
             left: _pad,
@@ -244,8 +247,12 @@ class _PaperTileState extends ConsumerState<PaperTile> {
         );
       },
       child: MouseRegion(
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
+        onEnter: (_) {
+          if (!_hovered) setState(() => _hovered = true);
+        },
+        onExit: (_) {
+          if (_hovered) setState(() => _hovered = false);
+        },
         child: PressSurface(
           fill: SurfaceLevel.card.colorOf(colorScheme),
           shape: AppShape.all(ReadingLayout.cardRadius),

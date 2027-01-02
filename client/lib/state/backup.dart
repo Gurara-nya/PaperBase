@@ -23,7 +23,9 @@ String backupOf(
     ..remove('window')
     ..remove('watchedFolders')
     ..remove('luminaPath')
-    ..remove('nasToken'),
+    ..remove('nasToken')
+    ..remove('lanHostToken')
+    ..remove('lanHostEnabled'),
 });
 
 class Backup {

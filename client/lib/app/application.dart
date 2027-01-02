@@ -71,9 +71,14 @@ class _ApplicationState extends ConsumerState<Application>
 
   @override
   Widget build(BuildContext context) {
-    final (themeMode, textScale, glass) = ref.watch(
+    final (themeMode, textScale, glass, lightGlass) = ref.watch(
       settingsProvider.select(
-        (state) => (state.themeMode, state.textScale, state.glass),
+        (state) => (
+          state.themeMode,
+          state.textScale,
+          state.glass,
+          state.lightGlassShader,
+        ),
       ),
     );
     return PrismApp(
@@ -92,7 +97,11 @@ class _ApplicationState extends ConsumerState<Application>
         AppUiStrings.delegate,
         GlobalWidgetsLocalizations.delegate,
       ],
-      liquidGlass: glass == GlassLook.opaque ? null : LiquidGlassQuality.ultra,
+      liquidGlass: glass == GlassLook.opaque
+          ? null
+          : (lightGlass
+                ? LiquidGlassQuality.standard
+                : LiquidGlassQuality.ultra),
       liquidGlassFrost: _frost,
       textScale: textScale,
       minTextScale: 0.8,

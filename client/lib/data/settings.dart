@@ -129,6 +129,7 @@ class AppSettings {
     this.seed = 0xFF007AFF,
     this.colorStyle = ColorStyle.vivid,
     this.glass = GlassLook.clear,
+    this.lightGlassShader = false,
     this.pureBlack = false,
     this.textScale,
     this.sidebarExpanded = true,
@@ -152,6 +153,9 @@ class AppSettings {
     this.nasPublicUrl = '',
     this.nasLanUrl = '',
     this.nasToken = '',
+    this.lanHostEnabled = false,
+    this.lanHostPort = 7424,
+    this.lanHostToken = '',
     this.deviceName = '',
     this.cacheMaxBytes = 0,
     this.aiBaseUrl = defaultAiBaseUrl,
@@ -183,6 +187,7 @@ class AppSettings {
     seed: json.integer('seed', 0xFF007AFF),
     colorStyle: json.choice('colorStyle', ColorStyle.values, ColorStyle.vivid),
     glass: json.choice('glass', GlassLook.values, GlassLook.clear),
+    lightGlassShader: json.flag('lightGlassShader'),
     pureBlack: json.flag('pureBlack'),
     textScale: json.numeric('textScale')?.toDouble(),
     sidebarExpanded: json.flag('sidebarExpanded', true),
@@ -214,6 +219,9 @@ class AppSettings {
     nasPublicUrl: json.str('nasPublicUrl'),
     nasLanUrl: json.str('nasLanUrl'),
     nasToken: json.str('nasToken'),
+    lanHostEnabled: json.flag('lanHostEnabled'),
+    lanHostPort: json.integer('lanHostPort', 7424),
+    lanHostToken: json.str('lanHostToken'),
     deviceName: json.str('deviceName'),
     cacheMaxBytes: json.integer('cacheMaxBytes', 0),
     aiBaseUrl: json.str('aiBaseUrl', defaultAiBaseUrl),
@@ -259,6 +267,12 @@ class AppSettings {
   final int seed;
   final ColorStyle colorStyle;
   final GlassLook glass;
+
+  /// Uses `LiquidGlassQuality.standard` (single-pass downscaled blur without
+  /// 3-channel chromatic dispersion) while preserving 100% of glass refraction,
+  /// rim lighting, and spring animations on lower-power GPUs.
+  final bool lightGlassShader;
+
   final bool pureBlack;
 
   /// The system's when null.
@@ -298,6 +312,13 @@ class AppSettings {
   final String nasPublicUrl;
   final String nasLanUrl;
   final String nasToken;
+
+  /// Built-in desktop LAN HTTP sync & mobile browser download server for users
+  /// without a dedicated 24/7 NAS.
+  final bool lanHostEnabled;
+  final int lanHostPort;
+  final String lanHostToken;
+
   final String deviceName;
 
   /// Local PDF cache limit in bytes. `0` (default) means unlimited (`无上限`),
@@ -335,6 +356,7 @@ class AppSettings {
     int? seed,
     ColorStyle? colorStyle,
     GlassLook? glass,
+    bool? lightGlassShader,
     bool? pureBlack,
     double? textScale,
     bool clearTextScale = false,
@@ -359,6 +381,9 @@ class AppSettings {
     String? nasPublicUrl,
     String? nasLanUrl,
     String? nasToken,
+    bool? lanHostEnabled,
+    int? lanHostPort,
+    String? lanHostToken,
     String? deviceName,
     int? cacheMaxBytes,
     String? aiBaseUrl,
@@ -383,6 +408,7 @@ class AppSettings {
     seed: seed ?? this.seed,
     colorStyle: colorStyle ?? this.colorStyle,
     glass: glass ?? this.glass,
+    lightGlassShader: lightGlassShader ?? this.lightGlassShader,
     pureBlack: pureBlack ?? this.pureBlack,
     textScale: clearTextScale ? null : textScale ?? this.textScale,
     sidebarExpanded: sidebarExpanded ?? this.sidebarExpanded,
@@ -406,6 +432,9 @@ class AppSettings {
     nasPublicUrl: nasPublicUrl ?? this.nasPublicUrl,
     nasLanUrl: nasLanUrl ?? this.nasLanUrl,
     nasToken: nasToken ?? this.nasToken,
+    lanHostEnabled: lanHostEnabled ?? this.lanHostEnabled,
+    lanHostPort: lanHostPort ?? this.lanHostPort,
+    lanHostToken: lanHostToken ?? this.lanHostToken,
     deviceName: deviceName ?? this.deviceName,
     cacheMaxBytes: cacheMaxBytes ?? this.cacheMaxBytes,
     aiBaseUrl: aiBaseUrl ?? this.aiBaseUrl,
@@ -434,6 +463,7 @@ class AppSettings {
     'seed': seed,
     'colorStyle': colorStyle.name,
     'glass': glass.name,
+    'lightGlassShader': lightGlassShader,
     'pureBlack': pureBlack,
     'textScale': textScale,
     'sidebarExpanded': sidebarExpanded,
@@ -457,6 +487,9 @@ class AppSettings {
     'nasPublicUrl': nasPublicUrl,
     'nasLanUrl': nasLanUrl,
     'nasToken': nasToken,
+    'lanHostEnabled': lanHostEnabled,
+    'lanHostPort': lanHostPort,
+    'lanHostToken': lanHostToken,
     'deviceName': deviceName,
     'cacheMaxBytes': cacheMaxBytes,
     'aiBaseUrl': aiBaseUrl,

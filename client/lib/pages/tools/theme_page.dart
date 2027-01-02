@@ -132,11 +132,25 @@ class ThemePage extends ConsumerWidget {
           ),
           generateSection(
             title: '液态玻璃',
-            items: glassItems(
-              value: settings.glass,
-              onChanged: (value) =>
-                  notifier.change((state) => state.copyWith(glass: value)),
-            ),
+            items: [
+              ...glassItems(
+                value: settings.glass,
+                onChanged: (value) =>
+                    notifier.change((state) => state.copyWith(glass: value)),
+              ),
+              if (settings.glass != GlassLook.opaque)
+                ListItem.toggle(
+                  leading: const GlyphIcon(AppGlyphs.sparkle),
+                  title: const Text('轻量玻璃着色加速'),
+                  subtitle: const Text(
+                    '保留全部折光高光与弹簧动效，合并双层模糊与色散采样以降低核显与手机帧率开销',
+                  ),
+                  value: settings.lightGlassShader,
+                  onChanged: (value) => notifier.change(
+                    (state) => state.copyWith(lightGlassShader: value),
+                  ),
+                ),
+            ],
           ),
         ],
       ),

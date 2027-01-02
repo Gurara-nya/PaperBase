@@ -838,17 +838,33 @@ class NasSyncNotifier extends Notifier<NasSyncStatus> {
       }
       state = state.copyWith(route: client.activeRoute, remoteStats: statsMap);
 
+      final remoteLatestSeq = statsMap['latest_seq'];
+      final cursorAheadOfServer =
+          remoteLatestSeq != null && state.lastSyncSeq > remoteLatestSeq;
+      final needBootstrap =
+          forceFullBootstrap || state.lastSyncSeq <= 0 || cursorAheadOfServer;
+
       if (_hasOutboundDirty) {
         state = state.copyWith(progressNote: '正在同步本地修改到 NAS…');
         await _flushOutbound(client);
       }
 
-      if (forceFullBootstrap || state.lastSyncSeq <= 0) {
-        await _runProgressiveBootstrap(client);
+      if (needBootstrap) {
+        if (!state.bootstrapping) {
+          state = state.copyWith(bootstrapping: true);
+        }
+        await _runProgressiveBootstrap(
+          client,
+          resetCursor: forceFullBootstrap || cursorAheadOfServer,
+        );
       } else {
         await _pullIncrementalChanges(client);
       }
-      await _syncNotebook(client, statsMap, full: forceFullBootstrap);
+      await _syncNotebook(
+        client,
+        statsMap,
+        full: forceFullBootstrap || cursorAheadOfServer,
+      );
       if (_hasOutboundDirty) _scheduleOutboundPush();
 
       state = state.copyWith(
@@ -885,10 +901,13 @@ class NasSyncNotifier extends Notifier<NasSyncStatus> {
     final cursor = stats['notebook_seq'];
     if (cursor == null || _disposed) return;
     final sent = ref.read(notebookProvider);
-    if (!full && sent.cursor == cursor && sent.pending.isEmpty) return;
+    final cursorReset = sent.cursor > cursor;
+    if (!full && !cursorReset && sent.cursor == cursor && sent.pending.isEmpty) {
+      return;
+    }
     final reply = await client.postJson(
       '/api/v1/notebook/sync',
-      sent.request(full: full),
+      sent.request(full: full || cursorReset),
     );
     if (_disposed) return;
     ref.read(notebookProvider.notifier).receive(sent, reply);
@@ -1128,8 +1147,11 @@ class NasSyncNotifier extends Notifier<NasSyncStatus> {
         );
   }
 
-  Future<void> _runProgressiveBootstrap(NasHttpClient client) async {
-    var seq = state.lastSyncSeq;
+  Future<void> _runProgressiveBootstrap(
+    NasHttpClient client, {
+    bool resetCursor = false,
+  }) async {
+    var seq = resetCursor ? 0 : state.lastSyncSeq;
     final collections = <Collection>[];
     final papers = <String, Paper>{};
     final highlights = <Highlight>[];
@@ -1529,7 +1551,7 @@ class NasSyncNotifier extends Notifier<NasSyncStatus> {
         await _flushOutbound(client);
       }
 
-      await _runProgressiveBootstrap(client);
+      await _runProgressiveBootstrap(client, resetCursor: true);
       await _syncNotebook(client, statsMap, full: true);
       final fullHist = await client.fetchPaperHistory('', limit: 500);
       ref.read(paperHistoryProvider.notifier).mergeRemote(fullHist);

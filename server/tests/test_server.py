@@ -698,6 +698,43 @@ class PaperBaseServerTests(unittest.TestCase):
         remaining_ids = [j["id"] for j in json.loads(remaining_raw)["jobs"]]
         self.assertEqual(remaining_ids, [retried["id"]])
 
+    def test_mobile_browser_lan_download_portal(self) -> None:
+        # Unauthenticated root shows 401 HTML login form
+        r_unauth, html_unauth = self._req("GET", "/", authed=False)
+        self.assertEqual(r_unauth.status, 401)
+        self.assertIn("PaperBase", html_unauth.decode("utf-8"))
+
+        # Token pairing query redirects (302) and sets HttpOnly cookie
+        r_pair, _ = self._req("GET", f"/?token={self.token}", authed=False)
+        self.assertEqual(r_pair.status, 302)
+        cookie_hdr = r_pair.getheader("Set-Cookie", "")
+        self.assertIn("pb_lan_token=", cookie_hdr)
+        self.assertIn("HttpOnly", cookie_hdr)
+        cookie_pair = cookie_hdr.split(";", 1)[0]
+
+        # Portal lists papers with direct PDF download buttons
+        r_home, html_home = self._req(
+            "GET",
+            "/",
+            headers={"Cookie": cookie_pair},
+            authed=False,
+        )
+        self.assertEqual(r_home.status, 200)
+        body_text = html_home.decode("utf-8")
+        self.assertIn("Tree-shaped microchannel heat sink optimization", body_text)
+        self.assertIn("/download/pdf/p-cfd-01.pdf", body_text)
+
+        # Direct PDF download succeeds with cookie auth & attachment filename
+        r_dl, dl_bytes = self._req(
+            "GET",
+            "/download/pdf/p-cfd-01.pdf",
+            headers={"Cookie": cookie_pair},
+            authed=False,
+        )
+        self.assertEqual(r_dl.status, 200)
+        self.assertEqual(dl_bytes, self.pdf_bytes)
+        self.assertIn("attachment;", r_dl.getheader("Content-Disposition", ""))
+
 
 if __name__ == "__main__":
     unittest.main()

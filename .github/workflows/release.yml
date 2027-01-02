@@ -1,4 +1,4 @@
-name: Release Packages (macOS, Windows & Android)
+name: Release Packages (macOS, Windows, Android & Linux)
 
 on:
   workflow_dispatch:
@@ -83,7 +83,7 @@ jobs:
           if ($pubspec -match '(?m)^version:\s*([^\s+]+)') {
             $version = $Matches[1]
           } else {
-            $version = '0.2.0'
+            $version = '0.13.0'
           }
           $outDir = Join-Path (Get-Location) 'build\dist'
           $stageDir = Join-Path $outDir 'PaperBase'
@@ -166,13 +166,70 @@ jobs:
             client/build/dist/PaperBase-*-android-arm64.apk.sha256
           if-no-files-found: error
 
+  build-linux-x64:
+    name: Build Linux (Ubuntu x64) Tarball
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    defaults:
+      run:
+        shell: bash
+        working-directory: client
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Linux GTK & X11 Build Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            clang cmake ninja-build pkg-config \
+            libgtk-3-dev liblzma-dev libstdc++-12-dev \
+            libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxxf86vm-dev \
+            libayatana-appindicator3-dev
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: 'stable'
+          cache: true
+
+      - name: Build & Package Linux x64 Tarball
+        run: |
+          flutter config --enable-linux-desktop
+          flutter pub get
+          flutter build linux --release
+          version=$(awk -F': ' '/^version:/{split($2,a,"+"); print a[1]}' pubspec.yaml | tr -d '\r ')
+          mkdir -p build/dist/PaperBase
+          cp -r build/linux/x64/release/bundle/* build/dist/PaperBase/
+          tarball="PaperBase-${version}-linux-x64.tar.gz"
+          cd build/dist
+          tar -czf "$tarball" PaperBase
+          sha256sum "$tarball" > "$tarball.sha256"
+          cat "$tarball.sha256"
+
+      - name: Upload Linux x64 Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: paperbase-linux-x64
+          path: |
+            client/build/dist/PaperBase-*-linux-x64.tar.gz
+            client/build/dist/PaperBase-*-linux-x64.tar.gz.sha256
+          if-no-files-found: warn
+
   publish-release:
     name: Publish GitHub Release
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: >-
+      always() &&
+      startsWith(github.ref, 'refs/tags/v') &&
+      needs.build-macos.result == 'success' &&
+      needs.build-windows-x64.result == 'success' &&
+      needs.build-android-arm64.result == 'success'
     needs:
       - build-macos
       - build-windows-x64
       - build-android-arm64
+      - build-linux-x64
     runs-on: ubuntu-latest
     steps:
       - name: Download all release artifacts
@@ -192,3 +249,4 @@ jobs:
             - **macOS（Apple Silicon 与 Intel 通用，macOS 12.0+）**：下载 `PaperBase-*-macos.dmg`，打开后将 `PaperBase.app` 拖入 `Applications`。首次打开若提示无法验证，请前往 **系统设置 → 隐私与安全性** 底部点击一次 **仍要打开**（或执行 `xattr -cr /Applications/PaperBase.app`）。
             - **Windows（64 位）**：下载 `PaperBase-*-windows-x64.zip`，完整解压后运行 `PaperBase\PaperBase.exe`。
             - **Android（ARM64 手机与平板）**：下载 `PaperBase-*-android-arm64.apk` 直接安装（正式密钥签名，支持与 [Lumina PDF](https://github.com/Gurara-nya/Lumina-PDF) 双向分享打开）。
+            - **Linux / Ubuntu（x64 桌面版，如包含于附件）**：下载 `PaperBase-*-linux-x64.tar.gz`，执行 `tar -xzf PaperBase-*-linux-x64.tar.gz && ./PaperBase/paper_base` 即可运行。

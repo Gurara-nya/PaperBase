@@ -1146,6 +1146,9 @@ class PaperBaseDB:
                 know_papers.add(ev["paper_id"] or eid)
                 if ev["paper_id"]:
                     paper_ids.add(ev["paper_id"])
+            elif et == "agent_job":
+                if ev["paper_id"]:
+                    paper_ids.add(ev["paper_id"])
 
         papers_up, papers_del = [], []
         for pid in paper_ids:

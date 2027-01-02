@@ -393,6 +393,9 @@ class _AcademicMarkdownState extends ConsumerState<AcademicMarkdown> {
   final List<TapGestureRecognizer> _recognizers = [];
   String? _selectedText;
   ExcerptCapture? _capture;
+  String? _cachedData;
+  String? _cachedHeld;
+  List<_MdBlock> _cachedBlocks = const [];
 
   @override
   void dispose() {
@@ -442,12 +445,22 @@ class _AcademicMarkdownState extends ConsumerState<AcademicMarkdown> {
     _recognizers.clear();
 
     final held = _selectedText;
-    final blocks = held != null && widget.data.startsWith(held)
-        ? [
-            ..._parseBlocks(held),
-            ..._parseBlocks(widget.data.substring(held.length)),
-          ]
-        : _parseBlocks(widget.data);
+    final effectiveHeld =
+        (held != null && widget.data.startsWith(held)) ? held : null;
+    final List<_MdBlock> blocks;
+    if (_cachedData == widget.data && _cachedHeld == effectiveHeld) {
+      blocks = _cachedBlocks;
+    } else {
+      blocks = effectiveHeld != null
+          ? [
+              ..._parseBlocks(effectiveHeld),
+              ..._parseBlocks(widget.data.substring(effectiveHeld.length)),
+            ]
+          : _parseBlocks(widget.data);
+      _cachedData = widget.data;
+      _cachedHeld = effectiveHeld;
+      _cachedBlocks = blocks;
+    }
     if (blocks.isEmpty) {
       return const SizedBox.shrink();
     }

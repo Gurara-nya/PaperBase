@@ -190,6 +190,9 @@ class AppUpdaterNotifier extends Notifier<AppUpdateState> {
     if (Platform.isAndroid) {
       return '-android-arm64.apk';
     }
+    if (Platform.isLinux) {
+      return '-linux-x64.tar.gz';
+    }
     return '';
   }
 
@@ -497,6 +500,14 @@ class AppUpdaterNotifier extends Notifier<AppUpdateState> {
             statusText: ok
                 ? '已调起系统安装器，请确认安装'
                 : '请在弹出的系统设置中允许“安装未知应用”后再次点击安装',
+          );
+        }
+      } else if (Platform.isLinux) {
+        await Process.run('xdg-open', [File(pkgPath).parent.path]);
+        if (ref.mounted) {
+          state = state.copyWith(
+            phase: UpdatePhase.readyToInstall,
+            statusText: '已打开安装包所在目录（$pkgPath），解压替换即可完成升级',
           );
         }
       }

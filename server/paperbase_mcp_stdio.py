@@ -24,13 +24,22 @@ from typing import Any
 
 def _discover_config() -> tuple[str, str, str]:
     """Returns `(lan_base_url, public_base_url, bearer_token)`."""
-    lan = os.environ.get("PAPERBASE_LAN_URL", "").strip()
-    pub = os.environ.get("PAPERBASE_PUBLIC_URL", "").strip()
+    lan = (
+        os.environ.get("PAPERBASE_LAN_URL", "").strip()
+        or os.environ.get("PAPERBASE_NAS_LAN_URL", "").strip()
+    )
+    pub = (
+        os.environ.get("PAPERBASE_PUBLIC_URL", "").strip()
+        or os.environ.get("PAPERBASE_NAS_PUBLIC_URL", "").strip()
+    )
     direct = os.environ.get("PAPERBASE_MCP_URL", "").strip()
     if direct:
         base = direct.removesuffix("/mcp").removesuffix("/")
         lan = lan or base
-    tok = os.environ.get("PAPERBASE_TOKEN", "").strip()
+    tok = (
+        os.environ.get("PAPERBASE_TOKEN", "").strip()
+        or os.environ.get("PAPERBASE_NAS_TOKEN", "").strip()
+    )
 
     if tok and (lan or pub):
         return lan, pub, tok

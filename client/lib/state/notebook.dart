@@ -190,6 +190,48 @@ class NotebookNotifier extends Notifier<Notebook> {
       ),
     );
   }
+
+  /// Applies a memo mutation accepted by the built-in desktop LAN sync host
+  /// from a peer mobile/desktop device, saving a local conflict copy if this
+  /// desktop also had an unsent edit to the same memo.
+  void applyLanPeerEntry(String id, String revision, Memo? incoming) {
+    if (state.accepted[id] == revision && state.pending[id] == null) {
+      return;
+    }
+    final notes = {...state.notes};
+    final edits = {...state.pending};
+    final accepted = {...state.accepted};
+    var conflicts = state.conflicts;
+    if (edits.containsKey(id) && edits[id] != revision) {
+      if (notes[id] case final local?) {
+        final copy = local.copyWith(
+          id: newId('memo'),
+          title: '${local.displayTitle}（本机副本）',
+        );
+        notes[copy.id] = copy;
+        edits[copy.id] = newId('rev');
+        conflicts++;
+      }
+      edits.remove(id);
+    } else {
+      edits.remove(id);
+    }
+    if (incoming == null) {
+      notes.remove(id);
+    } else {
+      notes[id] = incoming;
+    }
+    accepted[id] = revision;
+    _save(
+      Notebook(
+        notes: notes,
+        pending: edits,
+        accepted: accepted,
+        cursor: state.cursor,
+        conflicts: conflicts,
+      ),
+    );
+  }
 }
 
 final notebookProvider = NotifierProvider<NotebookNotifier, Notebook>(
