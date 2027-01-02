@@ -100,10 +100,11 @@ print(json.dumps({{'type': 'item.started', 'item': {{
 if 'SLEEP_FOR_CANCEL' in prompt:
     for _ in range(40):
         time.sleep(0.25)
-print(json.dumps({{'type': 'item.completed', 'item': {{
-    'type': 'mcp_tool_call', 'server': 'paperbase', 'tool': 'save_paper_knowledge',
-    'status': 'completed', 'result': {{'structured_content': {{'verified_items': 12, 'rejected_items': []}}}}
-}}}}), flush=True)
+if 'SKIP_MCP_WRITE' not in prompt:
+    print(json.dumps({{'type': 'item.completed', 'item': {{
+        'type': 'mcp_tool_call', 'server': 'paperbase', 'tool': 'save_paper_knowledge',
+        'status': 'completed', 'result': {{'structured_content': {{'verified_items': 12, 'rejected_items': []}}}}
+    }}}}), flush=True)
 print(json.dumps({{'type': 'item.completed', 'item': {{
     'type': 'agent_message', 'phase': 'final_answer',
     'text': '已完成 P01 四要素核心概括与 12 条知识点写回。'
@@ -234,6 +235,41 @@ print(json.dumps({{'type': 'turn.completed', 'usage': {{'input_tokens': 1200, 'o
         self.assertFalse(t.is_alive(), "Worker should terminate canceled Codex process promptly")
         final_job = self._req("GET", f"/api/v1/agent/jobs/{jid}")["job"]
         self.assertEqual(final_job["status"], "canceled")
+
+    def test_worker_marks_job_failed_when_codex_exits_zero_without_mcp_write(self) -> None:
+        created = self._req(
+            "POST",
+            "/api/v1/agent/jobs",
+            {
+                "paper_ids": ["P01"],
+                "model": "gpt-6.3-astra",
+                "effort": "medium",
+                "extra_instructions": "SKIP_MCP_WRITE",
+            },
+        )["job"]
+        jid = created["id"]
+
+        client = worker_mod.NasWorkerClient(
+            lan_url=f"http://127.0.0.1:{self.port}",
+            pub_url="",
+            token=self.token,
+            worker_name="Test-PC",
+        )
+        worker = worker_mod.PaperBaseCodexWorker(
+            client=client,
+            codex_exe=str(self.mock_exe),
+            workdir=self.lib_root,
+            worker_id="test-pc-nowrite",
+            worker_name="Test-PC · Codex",
+            poll_interval=0.2,
+            heartbeat_interval=5.0,
+        )
+        rc = worker.run_forever(once=True)
+        self.assertEqual(rc, 0)
+
+        finished = self._req("GET", f"/api/v1/agent/jobs/{jid}")["job"]
+        self.assertEqual(finished["status"], "failed")
+        self.assertIn("save_paper_knowledge", finished["error"])
 
 
 if __name__ == "__main__":

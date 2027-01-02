@@ -485,19 +485,24 @@ class _YearAndDots extends StatelessWidget {
   );
 }
 
-class _GridText extends StatelessWidget {
+class _GridText extends ConsumerWidget {
   const _GridText({required this.paper});
 
   final Paper paper;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final colorScheme = context.colorScheme;
     final caption = AppTextStyle.caption1
         .of(context)
         .toTabular
         .copyWith(color: colorScheme.onSurfaceVariant);
-    final quiet = paper.state == IndexState.ready;
+    final remoteStatus = ref.watch(
+      remoteAgentProvider.select(
+        (s) => paper.demo ? null : s.activeJobForPaper(paper.id)?.status,
+      ),
+    );
+    final quiet = paper.state == IndexState.ready && remoteStatus == null;
     final scale = MediaQuery.textScalerOf(context).scale(1);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

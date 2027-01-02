@@ -287,6 +287,16 @@ class PaperBaseRequestHandler(BaseHTTPRequestHandler):
             return
         if not self._check_auth():
             return
+        if path == "/api/v1/agent/jobs":
+            qs = urllib.parse.parse_qs(parsed.query)
+            status_f = qs.get("status", [""])[0]
+            try:
+                deleted = self.app_server.db.clear_finished_analysis_jobs(status=status_f)
+            except ValueError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+                return
+            self._send_json(HTTPStatus.OK, {"ok": True, "deleted": deleted})
+            return
         m = re.match(r"^/api/v1/agent/jobs/([^/]+)$", path)
         if m:
             job_id = urllib.parse.unquote(m.group(1))

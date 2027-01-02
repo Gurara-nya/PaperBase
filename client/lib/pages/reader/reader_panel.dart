@@ -69,9 +69,9 @@ class ReaderPanel extends StatelessWidget {
                   children: [
                     if (paper.summary.isNotEmpty)
                       Stretch(
-                        title: '一句话',
+                        title: '核心概括',
                         child: Block(
-                          child: Text(
+                          child: SelectableText(
                             paper.summary,
                             style: AppTextStyle.subheadline.of(context),
                           ),

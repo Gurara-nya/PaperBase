@@ -669,12 +669,14 @@ class PaperBaseServerTests(unittest.TestCase):
         _, retry_raw = self._req(
             "POST",
             f"/api/v1/agent/jobs/{j2_id}/retry",
-            body=json.dumps({"effort": "high"}).encode("utf-8"),
+            body=json.dumps({"effort": "high", "preset_id": "summary_rewrite"}).encode("utf-8"),
             headers={"Content-Type": "application/json"},
         )
         retried = json.loads(retry_raw)["job"]
         self.assertEqual(retried["status"], "queued")
         self.assertEqual(retried["effort"], "high")
+        self.assertEqual(retried["mode"], "summary_rewrite")
+        self.assertIn("update_paper_note", retried["rendered_prompt"])
         self.assertNotEqual(retried["id"], j2_id)
 
         # 8. Compact list endpoint omits heavy log_tail & rendered_prompt by default (saves mobile bandwidth)
@@ -687,6 +689,14 @@ class PaperBaseServerTests(unittest.TestCase):
         full_done = json.loads(full_detail_raw)["job"]
         self.assertIn("read_paper_pages", full_done["log_tail"])
         self.assertIn("重点核对 Re=450", full_done["rendered_prompt"])
+
+        # 9. Batch clear finished jobs removes done/canceled/failed while keeping queued/running jobs intact
+        del_resp, del_raw = self._req("DELETE", "/api/v1/agent/jobs")
+        self.assertEqual(del_resp.status, 200)
+        self.assertEqual(json.loads(del_raw)["deleted"], 2)
+        _, remaining_raw = self._req("GET", "/api/v1/agent/jobs?limit=10")
+        remaining_ids = [j["id"] for j in json.loads(remaining_raw)["jobs"]]
+        self.assertEqual(remaining_ids, [retried["id"]])
 
 
 if __name__ == "__main__":

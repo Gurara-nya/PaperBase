@@ -16,6 +16,7 @@ import '../../widgets/marks.dart';
 import '../../widgets/open.dart';
 import '../../widgets/paper_actions.dart';
 import '../../widgets/passages.dart';
+import '../../widgets/remote_analyze_sheet.dart';
 import '../overview/status_card.dart' show ShareBar;
 
 /// What the backend has drawn from one paper, sorted by what it is about.
@@ -151,6 +152,22 @@ class _Pending extends ConsumerWidget {
     final backend = ref.watch(backendProvider);
     final able = backend.canIndex(paper);
     final waitsBackend = backend.missing.contains(BackendPart.indexing);
+    final nasReady = ref.watch(
+      settingsProvider.select((s) => s.nasEnabled && s.hasNasEndpoint),
+    );
+    final activeRemoteJob = ref.watch(
+      remoteAgentProvider.select(
+        (s) => paper.demo ? null : s.activeJobForPaper(paper.id),
+      ),
+    );
+    if (activeRemoteJob != null) {
+      return RemoteJobCard(
+        job: activeRemoteJob,
+        onTap: () => unawaited(
+          showRemoteJobDetailSheet(context, ref, activeRemoteJob.id),
+        ),
+      );
+    }
     if (paper.state.isBusy) {
       final share = ref.watch(
         queueProvider.select(
@@ -194,6 +211,11 @@ class _Pending extends ConsumerWidget {
         '逐页文本已就绪，把文库交给外部 Agent 抽取后，这里会列出问题、方法、结果和局限',
       ),
     };
+    final canRemoteAnalyze =
+        nasReady &&
+        !paper.demo &&
+        paper.kind != PaperKind.manuscript &&
+        paper.hasFile;
     final canCopyToAgent =
         !able &&
         !waitsBackend &&
@@ -210,19 +232,35 @@ class _Pending extends ConsumerWidget {
               label: '现在整理',
               onPressed: () => processPapers(ref, [paper]),
             )
-          : canCopyToAgent
-          ? TonalButton(
-              glyph: AppGlyphs.copy,
-              label: '复制抽取指令给 Agent',
-              onPressed: () => unawaited(
-                copyText(
-                  AgentWorkspace.paperLocationBrief(
-                    ref.read(storeProvider),
-                    paper,
+          : (canRemoteAnalyze || canCopyToAgent)
+          ? Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (canRemoteAnalyze)
+                  TonalButton(
+                    glyph: PaperGlyphs.robot,
+                    label: '远程 Agent 解析',
+                    onPressed: () => unawaited(
+                      showRemoteAnalyzeSheet(context, ref, [paper]),
+                    ),
                   ),
-                  message: '已复制这篇论文的路径与抽取说明',
-                ),
-              ),
+                if (canCopyToAgent)
+                  TonalButton(
+                    glyph: AppGlyphs.copy,
+                    label: '复制抽取指令给 Agent',
+                    onPressed: () => unawaited(
+                      copyText(
+                        AgentWorkspace.paperLocationBrief(
+                          ref.read(storeProvider),
+                          paper,
+                        ),
+                        message: '已复制这篇论文的路径与抽取说明',
+                      ),
+                    ),
+                  ),
+              ],
             )
           : null,
     );

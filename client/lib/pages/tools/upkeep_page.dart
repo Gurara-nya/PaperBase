@@ -118,7 +118,8 @@ class UpkeepPage extends ConsumerWidget {
                   papers: troubles.fileless,
                   detailOf: (paper) => paper.sourceLine,
                   action: '选择 PDF',
-                  onAction: (paper) => unawaited(attachPdf(ref, paper)),
+                  onAction: (paper) =>
+                      unawaited(attachPdf(ref, paper, context: context)),
                 ),
             ],
           ),

@@ -1859,7 +1859,7 @@ class PaperBaseDB:
                     ts=ts,
                 )
                 conn.execute(
-                    "UPDATE papers SET pages=CASE WHEN pages<=0 THEN ? ELSE pages END, updated_at=?, revision=? WHERE id=?",
+                    "UPDATE papers SET pages=?, updated_at=?, revision=? WHERE id=?",
                     (len(parsed_pages), ts, last_seq, pid),
                 )
                 touched_lib = True
@@ -1951,6 +1951,7 @@ class PaperBaseDB:
                         (paper_id, pnum, pbody),
                     )
                 txt_out = self.library_root / "index" / "text" / f"{paper_id}.txt"
+                txt_out.parent.mkdir(parents=True, exist_ok=True)
                 txt_out.write_text(
                     "\n\n".join(f"=== 第 {n} 页 ===\n{body}" for n, body in pages_text),
                     encoding="utf-8",
@@ -3027,13 +3028,24 @@ class PaperBaseDB:
         if old is None:
             raise ValueError(f"未找到任务 {job_id}")
         ov = overrides or {}
+        next_mode = str(ov.get("preset_id") or ov.get("mode") or old["mode"]).strip()
+        explicit_prompt = str(ov.get("custom_prompt") or ov.get("prompt_template") or "").strip()
+        carry_old_template = not explicit_prompt and next_mode == old["mode"]
         return self.create_analysis_job(
             {
                 "paper_ids": old["paper_ids"],
-                "mode": ov.get("mode") or old["mode"],
+                "mode": next_mode,
                 "model": ov.get("model") or old["model"],
                 "effort": ov.get("effort") or old["effort"],
-                "prompt_template": ov.get("prompt_template") or old["prompt_template"],
+                **(
+                    {"custom_prompt": explicit_prompt}
+                    if explicit_prompt
+                    else (
+                        {"prompt_template": old["prompt_template"]}
+                        if carry_old_template
+                        else {}
+                    )
+                ),
                 "extra_instructions": (
                     ov["extra_instructions"]
                     if "extra_instructions" in ov
@@ -3056,3 +3068,25 @@ class PaperBaseDB:
             conn.commit()
         self._notify_agent_listeners({"action": "job_deleted", "job_id": job_id})
         return True
+
+    def clear_finished_analysis_jobs(self, *, status: str = "") -> int:
+        clean_status = status.strip().lower()
+        terminal = ("done", "failed", "canceled")
+        if clean_status and clean_status not in terminal:
+            raise ValueError("仅允许清理已结束的任务（done / failed / canceled）")
+        with self._write_lock:
+            conn = self._conn()
+            if clean_status:
+                cur = conn.execute(
+                    "DELETE FROM analysis_jobs WHERE status=?",
+                    (clean_status,),
+                )
+            else:
+                cur = conn.execute(
+                    "DELETE FROM analysis_jobs WHERE status IN ('done', 'failed', 'canceled')"
+                )
+            deleted = int(cur.rowcount or 0)
+            conn.commit()
+        if deleted > 0:
+            self._notify_agent_listeners({"action": "jobs_cleared", "deleted": deleted})
+        return deleted

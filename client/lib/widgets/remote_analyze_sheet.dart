@@ -10,6 +10,8 @@ import '../state/state.dart';
 import '../ui/ui.dart';
 import 'blocks.dart';
 import 'marks.dart';
+import 'open.dart';
+import 'paper_actions.dart';
 
 MarkColors remoteJobColorsOf(ColorScheme scheme, RemoteJobStatus status) =>
     switch (status) {
@@ -146,6 +148,9 @@ Future<RemoteAnalysisJob?> showRemoteAnalyzeSheet(
   WidgetRef ref,
   List<Paper> papers, {
   String? initialPresetId,
+  String? initialModel,
+  String? initialEffort,
+  String? initialExtraInstructions,
 }) async {
   final settings = ref.read(settingsProvider);
   if (!settings.nasEnabled || !settings.hasNasEndpoint) {
@@ -167,16 +172,30 @@ Future<RemoteAnalysisJob?> showRemoteAnalyzeSheet(
   return showSheet<RemoteAnalysisJob>(
     context: context,
     props: const SheetProps(sideMaxWidth: 540),
-    builder: (_) =>
-        _RemoteAnalyzeSheet(papers: targets, initialPresetId: initialPresetId),
+    builder: (_) => _RemoteAnalyzeSheet(
+      papers: targets,
+      initialPresetId: initialPresetId,
+      initialModel: initialModel,
+      initialEffort: initialEffort,
+      initialExtraInstructions: initialExtraInstructions,
+    ),
   );
 }
 
 class _RemoteAnalyzeSheet extends ConsumerStatefulWidget {
-  const _RemoteAnalyzeSheet({required this.papers, this.initialPresetId});
+  const _RemoteAnalyzeSheet({
+    required this.papers,
+    this.initialPresetId,
+    this.initialModel,
+    this.initialEffort,
+    this.initialExtraInstructions,
+  });
 
   final List<Paper> papers;
   final String? initialPresetId;
+  final String? initialModel;
+  final String? initialEffort;
+  final String? initialExtraInstructions;
 
   @override
   ConsumerState<_RemoteAnalyzeSheet> createState() =>
@@ -184,6 +203,7 @@ class _RemoteAnalyzeSheet extends ConsumerStatefulWidget {
 }
 
 class _RemoteAnalyzeSheetState extends ConsumerState<_RemoteAnalyzeSheet> {
+  late List<String> _targetIds;
   late String _presetId;
   late String _model;
   late String _effort;
@@ -202,10 +222,29 @@ class _RemoteAnalyzeSheetState extends ConsumerState<_RemoteAnalyzeSheet> {
   @override
   void initState() {
     super.initState();
+    _targetIds = [for (final p in widget.papers) p.id];
+    _extraInstructions = widget.initialExtraInstructions ?? '';
     final agentState = ref.read(remoteAgentProvider);
     _applyConfig(agentState.config, isInitial: true);
     _customModelCtrl = TextEditingController(text: _model);
     _seededFromRemote = agentState.loaded;
+    if (widget.initialModel != null ||
+        widget.initialEffort != null ||
+        (widget.initialExtraInstructions?.isNotEmpty ?? false)) {
+      _userTouched = true;
+    }
+  }
+
+  String _templateForPreset(RemoteAgentConfig cfg, String presetId) {
+    if (presetId == cfg.activePresetId &&
+        cfg.promptTemplate.trim().isNotEmpty) {
+      return cfg.promptTemplate;
+    }
+    final matched = cfg.presetById(presetId);
+    if (matched != null && matched.template.isNotEmpty) {
+      return matched.template;
+    }
+    return cfg.promptTemplate;
   }
 
   void _applyConfig(RemoteAgentConfig cfg, {bool isInitial = false}) {
@@ -214,19 +253,33 @@ class _RemoteAnalyzeSheetState extends ConsumerState<_RemoteAnalyzeSheet> {
         : cfg.activePresetId;
     final matchedPreset = cfg.presetById(desiredPreset);
     _presetId = matchedPreset?.id ?? desiredPreset;
-    _model = cfg.defaultModel.isNotEmpty
-        ? cfg.defaultModel
-        : kDefaultRemoteModel;
+    final candidateModel =
+        (isInitial &&
+            widget.initialModel != null &&
+            widget.initialModel!.trim().isNotEmpty)
+        ? widget.initialModel!.trim()
+        : (cfg.defaultModel.isNotEmpty
+              ? cfg.defaultModel
+              : kDefaultRemoteModel);
+    _model = candidateModel;
+    final knownModel = cfg.models.any((m) => m.id == _model);
+    if (isInitial && !knownModel && widget.initialModel != null) {
+      _showCustomModelInput = true;
+    }
     final efforts = cfg.effortsForModel(_model);
-    _effort = efforts.contains(cfg.defaultEffort)
-        ? cfg.defaultEffort
+    final desiredEffort =
+        (isInitial &&
+            widget.initialEffort != null &&
+            widget.initialEffort!.trim().isNotEmpty)
+        ? widget.initialEffort!.trim()
+        : cfg.defaultEffort;
+    _effort = efforts.contains(desiredEffort)
+        ? desiredEffort
         : (efforts.contains('high') ? 'high' : efforts.first);
     _summarySpec = cfg.summarySpec.isNotEmpty
         ? cfg.summarySpec
         : kDefaultRemoteSummarySpec;
-    _promptTemplate =
-        matchedPreset?.template ??
-        (cfg.promptTemplate.isNotEmpty ? cfg.promptTemplate : '');
+    _promptTemplate = _templateForPreset(cfg, _presetId);
   }
 
   @override
@@ -244,6 +297,10 @@ class _RemoteAnalyzeSheetState extends ConsumerState<_RemoteAnalyzeSheet> {
       showMessage('请选择或填写模型名称', level: BannerLevel.warning);
       return;
     }
+    if (_targetIds.isEmpty) {
+      showMessage('没有可派发的目标文献', level: BannerLevel.warning);
+      return;
+    }
     try {
       if (_saveAsGlobalDefault) {
         await notifier.saveConfig(
@@ -251,11 +308,11 @@ class _RemoteAnalyzeSheetState extends ConsumerState<_RemoteAnalyzeSheet> {
           defaultEffort: _effort,
           activePresetId: _presetId,
           summarySpec: _summarySpec,
-          promptTemplate: _promptTemplate,
+          promptTemplate: _promptEdited ? _promptTemplate : null,
         );
       }
       final job = await notifier.enqueueJob(
-        paperIds: [for (final p in widget.papers) p.id],
+        paperIds: _targetIds,
         presetId: _presetId,
         model: chosenModel,
         effort: _effort,
@@ -301,18 +358,34 @@ class _RemoteAnalyzeSheetState extends ConsumerState<_RemoteAnalyzeSheet> {
     }
 
     final scheme = context.colorScheme;
+    final livePapersById = ref.watch(libraryProvider.select((s) => s.papers));
+    final fallbackById = {for (final p in widget.papers) p.id: p};
+    final activeTargets = [
+      for (final id in _targetIds) ?(livePapersById[id] ?? fallbackById[id]),
+    ];
+    final missingPdfPapers = [
+      for (final p in activeTargets)
+        if (!p.hasFile) p,
+    ];
+    final withPdfIds = [
+      for (final p in activeTargets)
+        if (p.hasFile) p.id,
+    ];
+    final existingActiveJobs = [
+      for (final p in activeTargets) ?agentState.activeJobForPaper(p.id),
+    ];
     final onlineWorkers = agentState.onlineWorkers;
     final presets = cfg.presets;
     final models = cfg.models;
     final efforts = cfg.effortsForModel(_model);
-    if (!efforts.contains(_effort) && efforts.isNotEmpty) {
-      _effort = efforts.contains('high') ? 'high' : efforts.first;
-    }
+    final effectiveEffort = efforts.contains(_effort) || efforts.isEmpty
+        ? _effort
+        : (efforts.contains('high') ? 'high' : efforts.first);
 
     return Scaffold(
-      title: widget.papers.length == 1
+      title: activeTargets.length <= 1
           ? '远程 Agent 解析'
-          : '批量远程解析（${widget.papers.length} 篇）',
+          : '批量远程解析（${activeTargets.length} 篇）',
       body: Builder(
         builder: (context) => SingleChildScrollView(
           controller: sheetScrollController(context),
@@ -358,25 +431,93 @@ class _RemoteAnalyzeSheetState extends ConsumerState<_RemoteAnalyzeSheet> {
                 ),
               ),
 
+              if (existingActiveJobs.isNotEmpty)
+                Block(
+                  color: scheme.primaryContainer,
+                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+                  child: Row(
+                    spacing: 10,
+                    children: [
+                      const SizedBox.square(
+                        dimension: 15,
+                        child: ActivityIndicator(),
+                      ),
+                      Expanded(
+                        child: Text(
+                          '所选文献已有正在排队或执行的解析任务（${existingActiveJobs.first.status.label}）。',
+                          style: AppTextStyle.footnote
+                              .of(context)
+                              .copyWith(color: scheme.onPrimaryContainer),
+                        ),
+                      ),
+                      TextAction(
+                        '查看任务',
+                        onPressed: () {
+                          final jid = existingActiveJobs.first.id;
+                          Navigator.of(context).pop();
+                          unawaited(showRemoteJobDetailSheet(context, ref, jid));
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+
+              if (missingPdfPapers.isNotEmpty)
+                Block(
+                  color: scheme.warningContainer,
+                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 6,
+                    children: [
+                      Text(
+                        activeTargets.length == 1
+                            ? '这篇文献尚未关联 PDF 原文，远程 Codex 可能无法读取正文。建议先补上 PDF 再发起深度解析。'
+                            : '注意：所选文献中有 ${missingPdfPapers.length} 篇尚未关联 PDF 原文。',
+                        style: AppTextStyle.footnote
+                            .of(context)
+                            .copyWith(color: scheme.onWarningContainer),
+                      ),
+                      if (activeTargets.length == 1)
+                        TextAction(
+                          '先补上 PDF…',
+                          onPressed: () => unawaited(
+                            attachPdf(
+                              ref,
+                              activeTargets.first,
+                              context: context,
+                            ),
+                          ),
+                        )
+                      else if (withPdfIds.isNotEmpty)
+                        TextAction(
+                          '仅保留有 PDF 的 ${withPdfIds.length} 篇',
+                          onPressed: () =>
+                              setState(() => _targetIds = withPdfIds),
+                        ),
+                    ],
+                  ),
+                ),
+
               // Target papers summary
               Stretch(
-                title: '目标文献（${widget.papers.length} 篇）',
+                title: '目标文献（${activeTargets.length} 篇）',
                 child: Block(
                   padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     spacing: 4,
                     children: [
-                      for (final p in widget.papers.take(4))
+                      for (final p in activeTargets.take(4))
                         Text(
-                          '· [${p.id}] ${p.title}',
+                          '· [${p.id}] ${p.title}${p.hasFile ? "" : "（缺 PDF）"}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: AppTextStyle.footnote.of(context),
                         ),
-                      if (widget.papers.length > 4)
+                      if (activeTargets.length > 4)
                         Text(
-                          '…及其他 ${widget.papers.length - 4} 篇',
+                          '…及其他 ${activeTargets.length - 4} 篇',
                           style: AppTextStyle.caption1
                               .of(context)
                               .copyWith(color: scheme.onSurfaceVariant),
@@ -406,7 +547,10 @@ class _RemoteAnalyzeSheetState extends ConsumerState<_RemoteAnalyzeSheet> {
                                 _userTouched = true;
                                 _promptEdited = false;
                                 _presetId = preset.id;
-                                _promptTemplate = preset.template;
+                                _promptTemplate = _templateForPreset(
+                                  cfg,
+                                  preset.id,
+                                );
                               }),
                             ),
                         ],
@@ -487,7 +631,7 @@ class _RemoteAnalyzeSheetState extends ConsumerState<_RemoteAnalyzeSheet> {
                     for (final level in efforts)
                       Chip(
                         label: remoteEffortLabel(level),
-                        selected: _effort == level,
+                        selected: effectiveEffort == level,
                         onPressed: () => setState(() {
                           _userTouched = true;
                           _effort = level;
@@ -622,6 +766,7 @@ class _RemoteJobDetailSheet extends ConsumerStatefulWidget {
 }
 
 class _RemoteJobDetailSheetState extends ConsumerState<_RemoteJobDetailSheet> {
+  late String _jobId = widget.jobId;
   var _showPrompt = false;
   var _busy = false;
   Timer? _logPoll;
@@ -629,13 +774,18 @@ class _RemoteJobDetailSheetState extends ConsumerState<_RemoteJobDetailSheet> {
   @override
   void initState() {
     super.initState();
+    _startPolling();
+  }
+
+  void _startPolling() {
+    _logPoll?.cancel();
     _logPoll = Timer.periodic(const Duration(seconds: 2), (_) {
       if (!mounted) {
         return;
       }
-      final cur = ref.read(remoteAgentProvider).jobById(widget.jobId);
+      final cur = ref.read(remoteAgentProvider).jobById(_jobId);
       if (cur != null && cur.isActive) {
-        unawaited(ref.read(remoteAgentProvider.notifier).refreshJob(widget.jobId));
+        unawaited(ref.read(remoteAgentProvider.notifier).refreshJob(_jobId));
       } else {
         _logPoll?.cancel();
         _logPoll = null;
@@ -647,6 +797,19 @@ class _RemoteJobDetailSheetState extends ConsumerState<_RemoteJobDetailSheet> {
   void dispose() {
     _logPoll?.cancel();
     super.dispose();
+  }
+
+  static String _formatElapsed(DateTime start, DateTime? end) {
+    final secs = (end ?? DateTime.now()).difference(start).inSeconds;
+    if (secs <= 0) {
+      return '<1 秒';
+    }
+    if (secs < 60) {
+      return '$secs 秒';
+    }
+    final mins = secs ~/ 60;
+    final rem = secs % 60;
+    return rem == 0 ? '$mins 分钟' : '$mins 分 $rem 秒';
   }
 
   Future<void> _cancel(RemoteAnalysisJob job) async {
@@ -670,10 +833,16 @@ class _RemoteJobDetailSheetState extends ConsumerState<_RemoteJobDetailSheet> {
   Future<void> _retry(RemoteAnalysisJob job) async {
     setState(() => _busy = true);
     try {
-      await ref.read(remoteAgentProvider.notifier).retryJob(job.id);
+      final created = await ref
+          .read(remoteAgentProvider.notifier)
+          .retryJob(job.id);
       if (mounted) {
-        Navigator.of(context).pop();
-        showMessage('已重新入队解析任务', level: BannerLevel.success);
+        setState(() => _jobId = created.id);
+        _startPolling();
+        unawaited(
+          ref.read(remoteAgentProvider.notifier).refreshJob(created.id),
+        );
+        showMessage('已重新入队解析任务，正在追踪最新日志', level: BannerLevel.success);
       }
     } on Object catch (e) {
       if (mounted) {
@@ -684,6 +853,32 @@ class _RemoteJobDetailSheetState extends ConsumerState<_RemoteJobDetailSheet> {
         setState(() => _busy = false);
       }
     }
+  }
+
+  void _editAndRerun(RemoteAnalysisJob job) {
+    final libraryPapers = ref.read(libraryProvider).papers;
+    final targets = <Paper>[
+      for (final (idx, pid) in job.paperIds.indexed)
+        libraryPapers[pid] ??
+            Paper(
+              id: pid,
+              title: idx < job.paperTitles.length ? job.paperTitles[idx] : pid,
+              file: 'papers/$pid.pdf',
+              addedAt: job.createdAt,
+            ),
+    ];
+    Navigator.of(context).pop();
+    unawaited(
+      showRemoteAnalyzeSheet(
+        context,
+        ref,
+        targets,
+        initialPresetId: job.mode,
+        initialModel: job.model,
+        initialEffort: job.effort,
+        initialExtraInstructions: job.extraInstructions,
+      ),
+    );
   }
 
   Future<void> _delete(RemoteAnalysisJob job) async {
@@ -708,8 +903,9 @@ class _RemoteJobDetailSheetState extends ConsumerState<_RemoteJobDetailSheet> {
   @override
   Widget build(BuildContext context) {
     final job = ref.watch(
-      remoteAgentProvider.select((s) => s.jobById(widget.jobId)),
+      remoteAgentProvider.select((s) => s.jobById(_jobId)),
     );
+    final knownPapers = ref.watch(libraryProvider.select((s) => s.papers));
     final scheme = context.colorScheme;
     if (job == null) {
       return const Scaffold(
@@ -718,6 +914,9 @@ class _RemoteJobDetailSheetState extends ConsumerState<_RemoteJobDetailSheet> {
       );
     }
     final colors = remoteJobColorsOf(scheme, job.status);
+    final elapsedText = job.startedAt != null
+        ? _formatElapsed(job.startedAt!, job.finishedAt)
+        : '';
 
     return Scaffold(
       title: '解析任务详情',
@@ -725,8 +924,9 @@ class _RemoteJobDetailSheetState extends ConsumerState<_RemoteJobDetailSheet> {
         IconButtonData(
           glyph: AppGlyphs.sync,
           tooltip: '刷新日志',
-          onPressed: () =>
-              unawaited(ref.read(remoteAgentProvider.notifier).refreshJob(job.id)),
+          onPressed: () => unawaited(
+            ref.read(remoteAgentProvider.notifier).refreshJob(job.id),
+          ),
         ),
       ],
       body: Builder(
@@ -763,7 +963,10 @@ class _RemoteJobDetailSheetState extends ConsumerState<_RemoteJobDetailSheet> {
                           ),
                         const Spacer(),
                         Text(
-                          relativeTime(job.createdAt),
+                          [
+                            if (elapsedText.isNotEmpty) '耗时 $elapsedText',
+                            relativeTime(job.createdAt),
+                          ].join(' · '),
                           style: AppTextStyle.caption1
                               .of(context)
                               .toTabular
@@ -803,6 +1006,50 @@ class _RemoteJobDetailSheetState extends ConsumerState<_RemoteJobDetailSheet> {
                 ),
               ),
 
+              if (job.paperIds.isNotEmpty)
+                Stretch(
+                  title: '涉及文献（点击查看解析结果）',
+                  child: MotionColumn(
+                    gap: 6,
+                    children: [
+                      for (final (idx, pid) in job.paperIds.indexed)
+                        Block(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
+                          ),
+                          onPressed: knownPapers.containsKey(pid)
+                              ? () {
+                                  Navigator.of(context).pop();
+                                  showPaper(context, ref, pid);
+                                }
+                              : null,
+                          child: Row(
+                            spacing: 8,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  '[$pid] ${knownPapers[pid]?.title ?? (idx < job.paperTitles.length ? job.paperTitles[idx] : pid)}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTextStyle.footnote.of(
+                                    context,
+                                    emphasized: true,
+                                  ),
+                                ),
+                              ),
+                              if (knownPapers.containsKey(pid))
+                                const GlyphIcon(
+                                  AppGlyphs.chevronForward,
+                                  size: 15,
+                                ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+
               if (job.error.isNotEmpty)
                 Stretch(
                   title: '错误信息',
@@ -820,6 +1067,12 @@ class _RemoteJobDetailSheetState extends ConsumerState<_RemoteJobDetailSheet> {
               if (job.resultSummary.isNotEmpty)
                 Stretch(
                   title: 'Codex 汇报',
+                  trailing: TextAction(
+                    '复制',
+                    onPressed: () => unawaited(
+                      copyText(job.resultSummary, message: '已复制 Codex 汇报'),
+                    ),
+                  ),
                   child: Block(
                     child: SelectableText(
                       job.resultSummary,
@@ -841,6 +1094,14 @@ class _RemoteJobDetailSheetState extends ConsumerState<_RemoteJobDetailSheet> {
 
               Stretch(
                 title: '实时执行日志',
+                trailing: job.logTail.trim().isNotEmpty
+                    ? TextAction(
+                        '复制日志',
+                        onPressed: () => unawaited(
+                          copyText(job.logTail.trim(), message: '已复制执行日志'),
+                        ),
+                      )
+                    : null,
                 child: Block(
                   child: SelectableText(
                     job.logTail.trim().isEmpty
@@ -881,6 +1142,11 @@ class _RemoteJobDetailSheetState extends ConsumerState<_RemoteJobDetailSheet> {
                     FilledButton(
                       onPressed: _busy ? null : () => unawaited(_retry(job)),
                       child: const Text('重新执行'),
+                    ),
+                    TonalButton(
+                      glyph: AppGlyphs.sliders,
+                      label: '改参数重跑…',
+                      onPressed: _busy ? null : () => _editAndRerun(job),
                     ),
                     OutlinedButton(
                       onPressed: _busy ? null : () => unawaited(_delete(job)),

@@ -303,12 +303,13 @@ class NasHttpClient {
 
   Future<Json> deleteJson(
     String apiPath, {
+    Map<String, String>? query,
     Duration timeout = const Duration(seconds: 15),
   }) async {
     final base = await resolveBaseUri();
     try {
       final req = await _http
-          .deleteUrl(_endpoint(base, apiPath))
+          .deleteUrl(_endpoint(base, apiPath, query))
           .timeout(timeout);
       _attachAuthHeaders(req);
       final resp = await req.close().timeout(timeout);
@@ -804,6 +805,14 @@ class NasHttpClient {
   Future<void> deleteAgentJob(String jobId) async {
     final encoded = Uri.encodeComponent(jobId);
     await deleteJson('/api/v1/agent/jobs/$encoded');
+  }
+
+  Future<int> clearFinishedAgentJobs({String status = ''}) async {
+    final res = await deleteJson(
+      '/api/v1/agent/jobs',
+      query: status.trim().isEmpty ? null : {'status': status.trim()},
+    );
+    return res.integer('deleted', 0);
   }
 
   void close() {

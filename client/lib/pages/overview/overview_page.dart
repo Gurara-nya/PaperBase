@@ -21,6 +21,7 @@ import '../../widgets/paper_cover.dart';
 import '../../widgets/voice_mic_button.dart';
 import '../tools/about_page.dart';
 import '../tools/nas_sync_page.dart';
+import '../tools/remote_agent_page.dart';
 import 'reading_cards.dart';
 
 enum _HomeSlot { hero, reading, recent, collections }
@@ -228,6 +229,7 @@ class _HeroSearchCardState extends ConsumerState<_HeroSearchCard> {
     );
     final settings = ref.watch(settingsProvider);
     final nasSync = ref.watch(nasSyncProvider);
+    final remoteAgent = ref.watch(remoteAgentProvider);
     final update = ref.watch(appUpdaterProvider);
     final metaStyle = DashboardText.label(context);
 
@@ -307,12 +309,21 @@ class _HeroSearchCardState extends ConsumerState<_HeroSearchCard> {
                       padding: const EdgeInsets.only(top: 4),
                       child: GestureDetector(
                         onTap: () => unawaited(
-                          pushPage<void>(context, const NasSyncPage()),
+                          pushPage<void>(
+                            context,
+                            remoteAgent.hasActiveJobs
+                                ? const RemoteAgentPage()
+                                : const NasSyncPage(),
+                          ),
                         ),
                         child: SwapText(
-                          'NAS ${nasSync.syncing ? "同步中" : nasSync.route.label}',
+                          remoteAgent.hasActiveJobs
+                              ? 'Codex 解析中 (${remoteAgent.activeJobs.length})'
+                              : 'NAS ${nasSync.syncing ? "同步中" : nasSync.route.label}',
                           alignment: AlignmentDirectional.centerEnd,
-                          style: metaStyle,
+                          style: remoteAgent.hasActiveJobs
+                              ? metaStyle.copyWith(color: scheme.primary)
+                              : metaStyle,
                         ),
                       ),
                     ),

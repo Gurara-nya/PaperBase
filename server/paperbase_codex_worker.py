@@ -316,6 +316,17 @@ class NasWorkerClient:
         return urllib.request.urlopen(req, timeout=35)
 
 
+_MCP_WRITE_TOOLS = frozenset(
+    {
+        "save_paper_knowledge",
+        "update_paper_note",
+        "add_note",
+        "submit_review",
+        "rebuild_knowledge_graph",
+    }
+)
+
+
 def _describe_mcp_tool_start(tool: str, args: dict[str, Any]) -> str:
     pid = str(args.get("paper_id", "")).strip()
     suffix = f" ({pid})" if pid else ""
@@ -557,6 +568,15 @@ class PaperBaseCodexWorker:
         push_log(f"接单成功 · 目标文献: {', '.join(papers)} · 模型: {model} · 思考等级: {effort}")
         flush_progress(force=True)
 
+        child_env = os.environ.copy()
+        child_env["PYTHONUTF8"] = "1"
+        if self.client.lan_url:
+            child_env.setdefault("PAPERBASE_NAS_LAN_URL", self.client.lan_url)
+        if self.client.pub_url:
+            child_env.setdefault("PAPERBASE_NAS_PUBLIC_URL", self.client.pub_url)
+        if self.client.token:
+            child_env.setdefault("PAPERBASE_NAS_TOKEN", self.client.token)
+
         creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if platform.system() == "Windows" else 0
         try:
             proc = subprocess.Popen(
@@ -568,6 +588,7 @@ class PaperBaseCodexWorker:
                 encoding="utf-8",
                 errors="replace",
                 cwd=str(self.workdir),
+                env=child_env,
                 creationflags=creationflags,
             )
         except Exception as exc:
@@ -630,6 +651,8 @@ class PaperBaseCodexWorker:
         wd_thread.start()
 
         # Parse Codex JSONL stream line by line
+        mcp_write_ok = False
+        mcp_write_errors: list[str] = []
         for raw_line in proc.stdout:
             line = raw_line.strip()
             if not line:
@@ -663,16 +686,35 @@ class PaperBaseCodexWorker:
                 itype = str(item.get("type", ""))
                 if itype == "mcp_tool_call":
                     tool = str(item.get("tool", ""))
-                    status = str(item.get("status", ""))
                     err = item.get("error")
-                    if err:
-                        emsg = err.get("message") if isinstance(err, dict) else str(err)
+                    res_obj = item.get("result") if isinstance(item.get("result"), dict) else {}
+                    sc = (
+                        res_obj.get("structured_content")
+                        if isinstance(res_obj.get("structured_content"), dict)
+                        else (
+                            res_obj.get("structuredContent")
+                            if isinstance(res_obj.get("structuredContent"), dict)
+                            else {}
+                        )
+                    )
+                    tool_is_error = bool(err) or bool(res_obj.get("isError")) or bool(res_obj.get("is_error"))
+                    if not tool_is_error and isinstance(sc, dict) and sc.get("error"):
+                        tool_is_error = True
+                        err = sc.get("error")
+                    if tool_is_error:
+                        emsg = (
+                            err.get("message")
+                            if isinstance(err, dict)
+                            else (str(err) if err else "MCP 工具返回错误")
+                        )
+                        if tool in _MCP_WRITE_TOOLS:
+                            mcp_write_errors.append(f"{tool}: {emsg[:240]}")
                         push_log(f"✗ MCP {tool} 失败: {emsg[:240]}")
                     else:
+                        if tool in _MCP_WRITE_TOOLS:
+                            mcp_write_ok = True
                         summary_hint = ""
-                        res_obj = item.get("result")
-                        if isinstance(res_obj, dict) and isinstance(res_obj.get("structured_content"), dict):
-                            sc = res_obj["structured_content"]
+                        if isinstance(sc, dict):
                             if "verified_items" in sc:
                                 rej = len(sc.get("rejected_items") or [])
                                 summary_hint = f"（核验通过 {sc['verified_items']} 条，剔除 {rej} 条）"
@@ -728,6 +770,21 @@ class PaperBaseCodexWorker:
                 job_id,
                 status="failed",
                 error=f"执行超过 {int(self.job_timeout_sec)} 秒被中止",
+                result_summary=final_answer,
+                log_append=tail_chunk,
+                codex_thread_id=tid,
+            )
+        elif rc == 0 and not mcp_write_ok:
+            no_write_err = (
+                f"MCP 写回失败（{mcp_write_errors[-1]}）"
+                if mcp_write_errors
+                else "Codex 会话已结束，但未调用 save_paper_knowledge / update_paper_note 写回任何结果（请检查 ~/.codex/config.toml 的 paperbase MCP 配置或查看日志）"
+            )
+            _log(f"任务 {job_id} 未写回数据: {no_write_err}")
+            self._finish_job(
+                job_id,
+                status="failed",
+                error=no_write_err,
                 result_summary=final_answer,
                 log_append=tail_chunk,
                 codex_thread_id=tid,

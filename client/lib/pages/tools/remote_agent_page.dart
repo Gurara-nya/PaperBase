@@ -27,6 +27,23 @@ class RemoteAgentPage extends ConsumerStatefulWidget {
   ConsumerState<RemoteAgentPage> createState() => _RemoteAgentPageState();
 }
 
+enum _JobFilter {
+  all('全部'),
+  active('进行中'),
+  failed('失败'),
+  done('已完成');
+
+  const _JobFilter(this.label);
+  final String label;
+
+  bool matches(RemoteAnalysisJob job) => switch (this) {
+    _JobFilter.all => true,
+    _JobFilter.active => job.isActive,
+    _JobFilter.failed => job.status == RemoteJobStatus.failed,
+    _JobFilter.done => job.status == RemoteJobStatus.done,
+  };
+}
+
 class _RemoteAgentPageState extends ConsumerState<RemoteAgentPage> {
   late String _model;
   late String _effort;
@@ -34,6 +51,8 @@ class _RemoteAgentPageState extends ConsumerState<RemoteAgentPage> {
   late String _summarySpec;
   late String _promptTemplate;
   late List<RemotePromptPreset> _customPresets;
+  var _jobFilter = _JobFilter.all;
+  var _clearingJobs = false;
   var _dirty = false;
   var _hydratedFromServer = false;
 
@@ -210,6 +229,39 @@ class _RemoteAgentPageState extends ConsumerState<RemoteAgentPage> {
     await _saveGlobalConfig();
   }
 
+  Future<void> _clearFinishedJobs(int count) async {
+    final ok = await confirm(
+      context,
+      title: '清理已结束的任务记录',
+      message: '将清理队列中 $count 条已完成、失败或已取消的任务记录（排队中与解析中的任务不会受影响，已写入数据库的知识完整保留）。',
+      action: '清理记录',
+      destructive: true,
+    );
+    if (!ok || !mounted) {
+      return;
+    }
+    setState(() => _clearingJobs = true);
+    try {
+      final removed = await ref
+          .read(remoteAgentProvider.notifier)
+          .clearFinishedJobs();
+      if (mounted) {
+        if (_jobFilter != _JobFilter.all && _jobFilter != _JobFilter.active) {
+          setState(() => _jobFilter = _JobFilter.all);
+        }
+        showMessage('已清理 $removed 条历史任务记录', level: BannerLevel.success);
+      }
+    } on Object catch (e) {
+      if (mounted) {
+        showMessage('清理失败：$e', level: BannerLevel.error);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _clearingJobs = false);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(settingsProvider);
@@ -242,9 +294,16 @@ class _RemoteAgentPageState extends ConsumerState<RemoteAgentPage> {
         .where((p) => p.id == _activePresetId)
         .firstOrNull;
     final efforts = cfg.effortsForModel(_model);
-    if (!efforts.contains(_effort) && efforts.isNotEmpty) {
-      _effort = efforts.contains('high') ? 'high' : efforts.first;
-    }
+    final effectiveEffort = efforts.contains(_effort) || efforts.isEmpty
+        ? _effort
+        : (efforts.contains('high') ? 'high' : efforts.first);
+    final finishedJobsCount = agentState.jobs
+        .where((j) => !j.isActive)
+        .length;
+    final visibleJobs = [
+      for (final j in agentState.jobs)
+        if (_jobFilter.matches(j)) j,
+    ];
 
     final ownKnowledge = backend is LocalBackend
         ? backend.ownKnowledge
@@ -400,6 +459,14 @@ class _RemoteAgentPageState extends ConsumerState<RemoteAgentPage> {
                               onPressed: () => setState(() {
                                 _model = m.id;
                                 _customModelCtrl.text = m.id;
+                                final sup = cfg.effortsForModel(m.id);
+                                if (!sup.contains(_effort) && sup.isNotEmpty) {
+                                  _effort = sup.contains(m.defaultEffort)
+                                      ? m.defaultEffort
+                                      : (sup.contains('high')
+                                            ? 'high'
+                                            : sup.first);
+                                }
                                 _dirty = true;
                               }),
                             ),
@@ -438,7 +505,7 @@ class _RemoteAgentPageState extends ConsumerState<RemoteAgentPage> {
                           for (final level in efforts)
                             Chip(
                               label: remoteEffortLabel(level),
-                              selected: _effort == level,
+                              selected: effectiveEffort == level,
                               onPressed: () => setState(() {
                                 _effort = level;
                                 _dirty = true;
@@ -593,29 +660,74 @@ class _RemoteAgentPageState extends ConsumerState<RemoteAgentPage> {
               padding: const EdgeInsets.only(top: 6),
               child: Stretch.section(
                 title: '远程解析任务队列（${agentState.jobs.length}）',
-                trailing: TextAction(
-                  '刷新',
-                  onPressed: () => unawaited(
-                    ref
-                        .read(remoteAgentProvider.notifier)
-                        .refreshJobsOnly(silent: false),
-                  ),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 10,
+                  children: [
+                    if (finishedJobsCount > 0)
+                      TextAction(
+                        '清理已结束',
+                        onPressed: _clearingJobs
+                            ? null
+                            : () => unawaited(
+                                _clearFinishedJobs(finishedJobsCount),
+                              ),
+                      ),
+                    TextAction(
+                      '刷新',
+                      onPressed: () => unawaited(
+                        ref
+                            .read(remoteAgentProvider.notifier)
+                            .refreshJobsOnly(silent: false),
+                      ),
+                    ),
+                  ],
                 ),
                 child: agentState.jobs.isEmpty
                     ? const EmptyNote(
                         glyph: PaperGlyphs.robot,
                         text: '还没有远程解析任务。在任意论文详情页或菜单里点「Agent 解析」即可远程触发。',
                       )
-                    : MotionColumn(
-                        gap: 10,
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        spacing: 10,
                         children: [
-                          for (final job in agentState.jobs)
-                            RemoteJobCard(
-                              key: ValueKey(job.id),
-                              job: job,
-                              onTap: () => unawaited(
-                                showRemoteJobDetailSheet(context, ref, job.id),
-                              ),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              for (final f in _JobFilter.values)
+                                Chip(
+                                  label:
+                                      '${f.label} (${agentState.jobs.where(f.matches).length})',
+                                  selected: _jobFilter == f,
+                                  onPressed: () =>
+                                      setState(() => _jobFilter = f),
+                                ),
+                            ],
+                          ),
+                          if (visibleJobs.isEmpty)
+                            EmptyNote(
+                              glyph: PaperGlyphs.robot,
+                              text: '当前「${_jobFilter.label}」筛选下没有任务记录',
+                            )
+                          else
+                            MotionColumn(
+                              gap: 10,
+                              children: [
+                                for (final job in visibleJobs)
+                                  RemoteJobCard(
+                                    key: ValueKey(job.id),
+                                    job: job,
+                                    onTap: () => unawaited(
+                                      showRemoteJobDetailSheet(
+                                        context,
+                                        ref,
+                                        job.id,
+                                      ),
+                                    ),
+                                  ),
+                              ],
                             ),
                         ],
                       ),

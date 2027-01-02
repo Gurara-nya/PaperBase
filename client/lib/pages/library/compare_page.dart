@@ -246,7 +246,7 @@ class _Column extends ConsumerWidget {
               .toList();
     final overview = [
       if (p.note.trim().isNotEmpty) ('我的笔记', p.note),
-      if (p.summary.trim().isNotEmpty) ('概括', p.summary),
+      if (p.summary.trim().isNotEmpty) ('核心概括', p.summary),
       if (p.abstract.trim().isNotEmpty) ('摘要', p.abstract),
       if (p.tags.isNotEmpty) ('标签', p.tags.join(' · ')),
     ];

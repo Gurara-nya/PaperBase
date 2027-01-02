@@ -384,6 +384,7 @@ class NasSyncNotifier extends Notifier<NasSyncStatus> {
   Timer? _pushDebounce;
   Timer? _pollTimer;
   StreamSubscription<int>? _sseSub;
+  Future<bool>? _inFlightSync;
 
   final Set<String> _dirtyPapers = {};
   final Set<String> _dirtyDeletedPapers = {};
@@ -770,20 +771,51 @@ class NasSyncNotifier extends Notifier<NasSyncStatus> {
       _dirtyDeletedReviews.isNotEmpty ||
       _pendingPdfUploads.isNotEmpty;
 
+  /// Flushes any pending debounced local mutations & PDF uploads and awaits
+  /// any in-flight sync cycle so remote actions (e.g. dispatching Codex) see
+  /// up-to-date records and PDFs on NAS.
+  Future<bool> ensureSynced() async {
+    final settings = ref.read(settingsProvider);
+    if (!settings.nasEnabled || !settings.hasNasEndpoint) {
+      return false;
+    }
+    _pushDebounce?.cancel();
+    _pushDebounce = null;
+    if (_inFlightSync case final active?) {
+      await active;
+    }
+    if (_disposed) {
+      return false;
+    }
+    if (_hasOutboundDirty || state.lastSyncedAt == null) {
+      return syncNow();
+    }
+    return state.lastError.isEmpty;
+  }
+
   /// Runs a full sync cycle:
   /// 1. Resolves fastest route (LAN SSD direct vs Japan VPS HTTPS relay).
   /// 2. Flushes any local dirty mutations & newly imported/edited PDFs.
   /// 3. Streams progressive NDJSON bootstrap (first time or `forceFullBootstrap`)
   ///    OR fetches lightweight incremental delta changes (`?since=<seq>`).
-  Future<bool> syncNow({bool forceFullBootstrap = false}) async {
+  Future<bool> syncNow({bool forceFullBootstrap = false}) {
     final settings = ref.read(settingsProvider);
     if (!settings.nasEnabled || !settings.hasNasEndpoint) {
-      return false;
+      return Future.value(false);
     }
     if (state.syncing) {
-      return false;
+      return Future.value(false);
     }
+    final future = _runSyncCycle(forceFullBootstrap: forceFullBootstrap);
+    _inFlightSync = future;
+    return future.whenComplete(() {
+      if (identical(_inFlightSync, future)) {
+        _inFlightSync = null;
+      }
+    });
+  }
 
+  Future<bool> _runSyncCycle({required bool forceFullBootstrap}) async {
     final client = ref.read(nasHttpClientProvider);
     state = state.copyWith(
       syncing: true,
@@ -1018,6 +1050,17 @@ class NasSyncNotifier extends Notifier<NasSyncStatus> {
             bytes: uploadedBytes,
           );
       final txtFile = textCacheFile(store, pid);
+      if (!await txtFile.exists()) {
+        final backend = ref.read(backendProvider);
+        final pages = await loadOrExtractPages(
+          pItem,
+          store,
+          reader: backend is LocalBackend ? backend.pdfReader : null,
+        );
+        if (pages != null && pages.isNotEmpty && backend is LocalBackend) {
+          backend.markTextPrepared(pid);
+        }
+      }
       if (await txtFile.exists()) {
         await client.uploadPaperText(pid, await txtFile.readAsString());
       }

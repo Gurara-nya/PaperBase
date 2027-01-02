@@ -15,6 +15,7 @@ import '../data/backend.dart';
 import '../data/citation.dart';
 import '../data/identifiers.dart';
 import '../data/importer.dart';
+import '../data/local_backend.dart';
 import '../data/lumina_bridge.dart';
 import '../data/pdf_extractor.dart';
 import '../data/pdf_source.dart';
@@ -635,13 +636,36 @@ Future<void> attachPdf(
       }
     }
   }
-  // Clear stale cached extracted text so the updated PDF is freshly parsed.
+  // Clear stale cached extracted text so the updated PDF is freshly parsed,
+  // and immediately extract the new per-page text so NAS upload & Q&A use it.
+  final backend = ref.read(backendProvider);
+  if (backend is LocalBackend) {
+    backend.markForRedo([paper.id]);
+  }
   final txtFile = textCacheFile(store, paper.id);
   if (await txtFile.exists()) {
     try {
       await txtFile.delete();
     } on FileSystemException {
       // Ignore if file is locked.
+    }
+  }
+  final extractedPages = await loadOrExtractPages(
+    updated,
+    store,
+    reader: backend is LocalBackend ? backend.pdfReader : null,
+    forceExtract: true,
+  );
+  if (extractedPages != null && extractedPages.isNotEmpty) {
+    if (backend is LocalBackend) {
+      backend.markTextPrepared(updated.id);
+    }
+    if (updated.pages != extractedPages.length) {
+      notifier.editPaper(
+        updated.id,
+        (own) => own.copyWith(pages: extractedPages.length),
+      );
+      updated = ref.read(libraryProvider).papers[updated.id] ?? updated;
     }
   }
   if (updated.digest.isNotEmpty) {

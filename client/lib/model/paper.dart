@@ -325,6 +325,8 @@ class Paper {
     digest: other.digest,
     pages: other.pages,
     bytes: other.bytes,
+    lastPage: other.pages > 0 && lastPage > other.pages ? other.pages : null,
+    lastSpot: other.pages > 0 && lastPage > other.pages ? 0 : null,
     state: digest == other.digest ? null : other.state,
     stateNote: digest == other.digest ? null : other.stateNote,
   );

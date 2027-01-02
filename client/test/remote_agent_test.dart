@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paper_base/data/demo_backend.dart';
@@ -229,6 +230,20 @@ void main() {
           await req.response.close();
           return;
         }
+        if (path == '/api/v1/agent/jobs' && req.method == 'DELETE') {
+          final before = jobs.length;
+          jobs.removeWhere(
+            (j) =>
+                j['status'] == 'done' ||
+                j['status'] == 'failed' ||
+                j['status'] == 'canceled',
+          );
+          req.response.write(
+            jsonEncode({'ok': true, 'deleted': before - jobs.length}),
+          );
+          await req.response.close();
+          return;
+        }
         if (path.endsWith('/cancel') && req.method == 'POST') {
           final jid = path.split('/')[5];
           final idx = jobs.indexWhere((j) => j['id'] == jid);
@@ -338,6 +353,14 @@ void main() {
       expect(retried.status, RemoteJobStatus.queued);
       expect(retried.effort, 'max');
 
+      // Clear finished/canceled jobs while keeping active queued job intact
+      final cleared = await notifier.clearFinishedJobs();
+      expect(cleared, 1);
+      expect(
+        container.read(remoteAgentProvider).jobs.map((j) => j.id).toList(),
+        [retried.id],
+      );
+
       // Compact refresh preserves heavy fields loaded via refreshJob
       final merged = job.mergeCompactFrom(
         RemoteAnalysisJob(
@@ -350,6 +373,30 @@ void main() {
       );
       expect(merged.progressPhase, '正在精读第 1 页…');
       expect(merged.renderedPrompt, job.renderedPrompt);
+
+      // Paper.withFileOf clamps out-of-range lastPage when replaced by shorter PDF
+      final longRead = Paper(
+        id: 'F02',
+        title: 'Old Long Draft',
+        file: 'papers/F02.pdf',
+        digest: 'sha-old',
+        pages: 24,
+        lastPage: 20,
+        lastSpot: 0.5,
+        addedAt: DateTime(2026, 2, 1),
+      );
+      final shortReplacement = Paper(
+        id: 'p-new',
+        title: 'Replacement',
+        file: 'papers/F02.pdf',
+        digest: 'sha-new',
+        pages: 11,
+        addedAt: DateTime(2026, 2, 2),
+      );
+      final replaced = longRead.withFileOf(shortReplacement);
+      expect(replaced.pages, 11);
+      expect(replaced.lastPage, 11);
+      expect(replaced.lastSpot, 0);
     },
   );
 
@@ -401,4 +448,91 @@ void main() {
       await app.close();
     });
   }
+
+  testWidgets(
+    'RemoteAnalyzeSheet preserves customized global promptTemplate and warns when PDF is missing',
+    (tester) async {
+      final noPdfPaper = Paper(
+        id: 'M01',
+        title: 'Metadata-only combustion record',
+        authors: const ['Lin, H.'],
+        year: 2026,
+        state: IndexState.noFile,
+        addedAt: DateTime(2026, 3, 1),
+      );
+      final app = await TestApp.open(
+        tester,
+        size: TestApp.wide,
+        settings: const AppSettings(
+          autoIndex: false,
+          nasEnabled: true,
+          nasLanUrl: 'http://127.0.0.1:1',
+          nasToken: 'pbs_ui_test',
+        ),
+        library: Library(papers: {noPdfPaper.id: noPdfPaper}),
+      );
+
+      // Seed a customized global promptTemplate on active preset `deep_full`
+      app.state
+          .read(remoteAgentProvider.notifier)
+          .seedForTest(
+            RemoteAgentState(
+              loaded: true,
+              config: const RemoteAgentConfig(
+                activePresetId: 'deep_full',
+                promptTemplate: '用户全局定制提示词：重点核查无量纲参数 {{paper_list}}',
+                presets: [
+                  RemotePromptPreset(
+                    id: 'deep_full',
+                    name: '完整深度解析（推荐）',
+                    template: '内置默认模板 {{paper_list}}',
+                    builtin: true,
+                  ),
+                ],
+              ),
+              jobs: [
+                RemoteAnalysisJob(
+                  id: 'job-done-1',
+                  paperIds: const ['M01'],
+                  paperTitles: const ['Metadata-only combustion record'],
+                  status: RemoteJobStatus.done,
+                  resultSummary: '已完成测试解析',
+                  createdAt: DateTime(2026, 3, 1, 12),
+                ),
+              ],
+            ),
+          );
+
+      await app.go(AppTab.tools);
+      await app.tap(RemoteAgentPage.title);
+      await tester.drag(
+        find.descendant(
+          of: find.byType(RemoteAgentPage),
+          matching: find.byType(Scrollable),
+        ).first,
+        const Offset(0, -640),
+      );
+      await app.run(400);
+      expect(find.textContaining('清理已结束'), findsOneWidget);
+      expect(find.textContaining('已完成 (1)'), findsOneWidget);
+
+      await app.go(AppTab.library);
+      await app.tap(noPdfPaper.title);
+      await app.tap('Agent 解析');
+      expect(find.textContaining('尚未关联 PDF 原文'), findsOneWidget);
+      expect(find.text('先补上 PDF…'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('展开修改四要素概括规范与完整提示词'));
+      await app.run(300);
+      await app.tap('展开修改四要素概括规范与完整提示词');
+      await tester.drag(find.byType(Scrollable).last, const Offset(0, -320));
+      await app.run(300);
+      expect(
+        find.textContaining('用户全局定制提示词：重点核查无量纲参数'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+      await app.close();
+    },
+  );
 }

@@ -18,6 +18,7 @@ import '../../widgets/empty.dart';
 import '../../widgets/open.dart';
 import '../../widgets/paper_actions.dart';
 import '../../widgets/plate.dart';
+import '../../widgets/remote_analyze_sheet.dart';
 import '../../widgets/split_pane.dart';
 import '../overview/overview_page.dart' show importMenuItems;
 import '../overview/status_card.dart' show ShareBar;
@@ -463,6 +464,12 @@ class _BatchBar extends ConsumerWidget {
     final library = ref.watch(libraryProvider);
     final papers = [for (final id in ids) ?library.papers[id]];
     final notifier = ref.read(libraryProvider.notifier);
+    final nasReady = ref.watch(
+      settingsProvider.select((s) => s.nasEnabled && s.hasNasEndpoint),
+    );
+    final canRemoteAnalyze =
+        nasReady &&
+        papers.any((p) => !p.demo && p.kind != PaperKind.manuscript);
     final style = AppTextStyle.subheadline.of(context, emphasized: true);
     final roomy = MediaQuery.sizeOf(context).width >= 600;
     return Plate(
@@ -484,6 +491,20 @@ class _BatchBar extends ConsumerWidget {
                 ? null
                 : () => openComparison(context, papers.map((p) => p.id)),
           ),
+          if (canRemoteAnalyze && roomy)
+            TonalButton(
+              glyph: PaperGlyphs.robot,
+              label: 'Agent 解析',
+              onPressed: () =>
+                  unawaited(showRemoteAnalyzeSheet(context, ref, papers)),
+            )
+          else if (canRemoteAnalyze)
+            IconButton(
+              tooltip: '远程 Agent 批量解析',
+              onPressed: () =>
+                  unawaited(showRemoteAnalyzeSheet(context, ref, papers)),
+              icon: const GlyphIcon(PaperGlyphs.robot),
+            ),
           PopupAnchor(
             popupBuilder: (_) =>
                 PopupMenu(items: collectionMenuItems(context, ref, papers)),

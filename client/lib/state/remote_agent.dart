@@ -4,6 +4,7 @@ import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../data/nas_http.dart';
 import '../model/model.dart';
 import 'base.dart';
 import 'nas_sync.dart';
@@ -98,6 +99,11 @@ class RemoteAgentNotifier extends Notifier<RemoteAgentState> {
       Future.microtask(() => refresh(silent: true));
     }
     return const RemoteAgentState();
+  }
+
+  @visibleForTesting
+  void seedForTest(RemoteAgentState next) {
+    state = next;
   }
 
   List<RemoteAnalysisJob> _mergeJobsList(List<RemoteAnalysisJob> incoming) {
@@ -337,8 +343,8 @@ class RemoteAgentNotifier extends Notifier<RemoteAgentState> {
   }) async {
     state = state.copyWith(submitting: true, error: '');
     try {
-      // Ensure newly attached/updated PDFs on phone are uploaded to NAS first!
-      await ref.read(nasSyncProvider.notifier).syncNow();
+      // Ensure newly attached/updated PDFs & page texts are fully synced first!
+      await ref.read(nasSyncProvider.notifier).ensureSynced();
       final job = await ref.read(nasHttpClientProvider).createAgentJob({
         'paper_ids': paperIds,
         'preset_id': presetId,
@@ -388,21 +394,34 @@ class RemoteAgentNotifier extends Notifier<RemoteAgentState> {
 
   Future<RemoteAnalysisJob> retryJob(
     String jobId, {
+    String? presetId,
     String? model,
     String? effort,
+    String? summarySpec,
+    String? customPrompt,
     String? extraInstructions,
   }) async {
     final job = await ref.read(nasHttpClientProvider).retryAgentJob(
       jobId,
       overrides: {
+        if (presetId != null && presetId.trim().isNotEmpty)
+          'preset_id': presetId.trim(),
         if (model != null && model.trim().isNotEmpty) 'model': model.trim(),
         if (effort != null && effort.trim().isNotEmpty) 'effort': effort.trim(),
+        if (summarySpec != null && summarySpec.trim().isNotEmpty)
+          'summary_spec': summarySpec.trim(),
+        if (customPrompt != null && customPrompt.trim().isNotEmpty)
+          'custom_prompt': customPrompt.trim(),
         if (extraInstructions != null)
           'extra_instructions': extraInstructions.trim(),
       },
     );
     if (!_disposed) {
-      final next = [job, ...state.jobs];
+      final next = [
+        job,
+        for (final j in state.jobs)
+          if (j.id != job.id) j,
+      ];
       _knownActiveIds = {..._knownActiveIds, if (job.isActive) job.id};
       state = state.copyWith(jobs: next);
       _syncPolling();
@@ -420,6 +439,40 @@ class RemoteAgentNotifier extends Notifier<RemoteAgentState> {
         ],
       );
     }
+  }
+
+  Future<int> clearFinishedJobs({RemoteJobStatus? onlyStatus}) async {
+    if (onlyStatus != null && onlyStatus.isActive) {
+      return 0;
+    }
+    final client = ref.read(nasHttpClientProvider);
+    final statusName = onlyStatus?.name ?? '';
+    int removed;
+    try {
+      removed = await client.clearFinishedAgentJobs(status: statusName);
+    } on NasApiException catch (e) {
+      if (e.statusCode != 404 && e.statusCode != 405) {
+        rethrow;
+      }
+      // Fallback for older NAS servers without batch DELETE /api/v1/agent/jobs.
+      final targets = [
+        for (final j in state.jobs)
+          if (!j.isActive && (onlyStatus == null || j.status == onlyStatus)) j,
+      ];
+      for (final j in targets) {
+        await client.deleteAgentJob(j.id);
+      }
+      removed = targets.length;
+    }
+    if (!_disposed) {
+      state = state.copyWith(
+        jobs: [
+          for (final j in state.jobs)
+            if (j.isActive || (onlyStatus != null && j.status != onlyStatus)) j,
+        ],
+      );
+    }
+    return removed;
   }
 }
 

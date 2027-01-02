@@ -1,9 +1,11 @@
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app/theme.dart';
 import '../model/model.dart';
+import '../state/remote_agent.dart';
 import '../ui/ui.dart';
 
 /// A star that fills and takes its color as a paper is given it.
@@ -159,32 +161,54 @@ Glyph kindGlyphOf(KnowledgeKind kind) => switch (kind) {
   KnowledgeKind.limitation => AppGlyphs.warning,
 };
 
-/// How far a paper is on its way into the knowledge base.
-class StatePill extends StatelessWidget {
+/// How far a paper is on its way into the knowledge base (including live
+/// remote Codex analysis queue/running state when connected to NAS).
+class StatePill extends ConsumerWidget {
   const StatePill({super.key, required this.paper});
 
   final Paper paper;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final scheme = context.colorScheme;
-    final colors = switch (paper.state) {
-      IndexState.ready => _good(scheme),
-      IndexState.failed => _bad(scheme),
-      IndexState.noFile => _wary(scheme),
-      IndexState.waiting => _plain(scheme),
+    final remoteStatus = ref.watch(
+      remoteAgentProvider.select(
+        (s) => paper.demo ? null : s.activeJobForPaper(paper.id)?.status,
+      ),
+    );
+    final (label, keyVal, colors) = switch (remoteStatus) {
+      RemoteJobStatus.running => (
+        '解析中',
+        'remote-running',
+        (
+          fill: scheme.primaryContainer,
+          ink: scheme.onPrimaryContainer,
+          mark: scheme.primary,
+        ),
+      ),
+      RemoteJobStatus.queued => ('排队解析', 'remote-queued', _wary(scheme)),
       _ => (
-        fill: scheme.primaryContainer,
-        ink: scheme.onPrimaryContainer,
-        mark: scheme.primary,
+        paper.state.label,
+        paper.state,
+        switch (paper.state) {
+          IndexState.ready => _good(scheme),
+          IndexState.failed => _bad(scheme),
+          IndexState.noFile => _wary(scheme),
+          IndexState.waiting => _plain(scheme),
+          _ => (
+            fill: scheme.primaryContainer,
+            ink: scheme.onPrimaryContainer,
+            mark: scheme.primary,
+          ),
+        },
       ),
     };
     return SpringSwap(
       axis: Axis.horizontal,
       alignment: AlignmentDirectional.centerStart,
       child: Pill(
-        key: ValueKey(paper.state),
-        label: paper.state.label,
+        key: ValueKey(keyVal),
+        label: label,
         dot: true,
         fill: colors.fill,
         foreground: colors.ink,

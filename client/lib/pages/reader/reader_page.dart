@@ -394,7 +394,9 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
                   action: paper == null
                       ? null
                       : FilledButton(
-                          onPressed: () => unawaited(attachPdf(ref, paper)),
+                          onPressed: () => unawaited(
+                            attachPdf(ref, paper, context: context),
+                          ),
                           child: const Text('选择 PDF'),
                         ),
                 )
